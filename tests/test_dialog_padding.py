@@ -66,6 +66,15 @@ class DialogPaddingTests(unittest.TestCase):
             "Dialog actions must stay pinned to the bottom edge.",
         )
 
+        max_height_values = [
+            node.value for node in ast.walk(show)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "max_height" for target in node.targets)
+        ]
+        self.assertTrue(max_height_values, "Expected a screen-aware maximum dialog height.")
+        max_height_source = " ".join(ast.unparse(value) for value in max_height_values)
+        self.assertIn("screen_height", max_height_source)
+
         height_values = [
             node.value for node in ast.walk(show)
             if isinstance(node, ast.Assign)
@@ -73,7 +82,6 @@ class DialogPaddingTests(unittest.TestCase):
         ]
         self.assertTrue(height_values, "Expected responsive dialog height calculation.")
         height_source = " ".join(ast.unparse(value) for value in height_values)
-        self.assertIn("screen_height", height_source)
         self.assertIn("max_height", height_source)
 
 
