@@ -68,35 +68,45 @@ def app_data_dir() -> Path:
 
 
 def _candidate_layouts(selected: Path) -> list[tuple[Path, Path, Path]]:
+    """Return possible game roots for Steam/Epic Win64 and Xbox WinGDK layouts."""
     selected = selected.expanduser().resolve()
     candidates: list[tuple[Path, Path, Path]] = []
+    architectures = ("Win64", "WinGDK")
 
-    # The game has appeared with both an outer Steam directory and an inner
-    # Subnautica2 directory. Accept either, plus a direct Win64 selection.
-    if selected.name.lower() == "win64" and selected.parent.name.lower() == "binaries":
+    if selected.name.lower() in architectures and selected.parent.name.lower() == "binaries":
         game_dir = selected.parent.parent
-        root = game_dir.parent
-        candidates.append((root, game_dir, selected))
+        candidates.append((game_dir.parent, game_dir, selected))
+    elif selected.name.lower() == "binaries":
+        game_dir = selected.parent
+        for architecture in architectures:
+            candidates.append((game_dir.parent, game_dir, selected / architecture))
+    elif selected.name.lower() == "content":
+        game_dir = selected / "Subnautica2"
+        for architecture in architectures:
+            candidates.append((selected.parent.parent, game_dir, game_dir / "Binaries" / architecture))
 
-    candidates.append((selected, selected, selected / "Binaries" / "Win64"))
-    candidates.append((selected, selected / "Subnautica2", selected / "Subnautica2" / "Binaries" / "Win64"))
+    direct_candidates = [
+        (selected, selected),
+        (selected, selected / "Subnautica2"),
+        (selected, selected / "Content" / "Subnautica2"),
+        (selected, selected / "Subnautica2" / "Subnautica2"),
+    ]
+    for root, game_dir in direct_candidates:
+        for architecture in architectures:
+            candidates.append((root, game_dir, game_dir / "Binaries" / architecture))
 
     if selected.name.lower() == "subnautica2":
-        candidates.append((selected.parent, selected, selected / "Binaries" / "Win64"))
+        root = selected.parent.parent if selected.parent.name.lower() == "content" else selected.parent
+        for architecture in architectures:
+            candidates.append((root, selected, selected / "Binaries" / architecture))
 
-    # If the user selected Binaries, handle that as well.
-    if selected.name.lower() == "binaries":
-        game_dir = selected.parent
-        candidates.append((game_dir.parent, game_dir, selected / "Win64"))
-
-    # Dedupe while preserving the order above.
     seen: set[tuple[str, str, str]] = set()
-    result = []
-    for root, game_dir, win64 in candidates:
-        key = (str(root).lower(), str(game_dir).lower(), str(win64).lower())
+    result: list[tuple[Path, Path, Path]] = []
+    for root, game_dir, binary_dir in candidates:
+        key = (str(root).casefold(), str(game_dir).casefold(), str(binary_dir).casefold())
         if key not in seen:
             seen.add(key)
-            result.append((root, game_dir, win64))
+            result.append((root, game_dir, binary_dir))
     return result
 
 
@@ -105,20 +115,18 @@ def resolve_game_paths(selected: str | Path) -> GamePaths:
     if not path.exists() or not path.is_dir():
         raise AbyssError("That folder does not exist. Select your Subnautica 2 installation folder.")
 
-    for root, game_dir, win64 in _candidate_layouts(path):
+    for root, game_dir, binary_dir in _candidate_layouts(path):
         content_ok = (game_dir / "Content" / "Paks").is_dir()
-        binary_ok = win64.is_dir() and any(win64.glob("*.exe"))
-        # During an incomplete patch/install, the executable may be absent;
-        # valid game content plus a Binaries folder is still a usable path.
-        binary_folder_ok = win64.is_dir() and (game_dir / "Binaries").is_dir()
+        binary_ok = binary_dir.is_dir() and any(binary_dir.glob("*.exe"))
+        # Some store builds do not expose a normal executable in the selected folder.
+        binary_folder_ok = binary_dir.is_dir() and binary_dir.parent.name.lower() == "binaries"
         if content_ok and (binary_ok or binary_folder_ok):
-            exe_candidates = [win64 / "Subnautica2.exe", game_dir / "Binaries" / "Win64" / "Subnautica2.exe", game_dir / "Subnautica2.exe"]
-            exe = next((p for p in exe_candidates if p.is_file()), None)
-            return GamePaths(root=root, game_dir=game_dir, win64=win64, executable=exe)
+            exe = next((p for p in binary_dir.glob("*.exe") if p.is_file()), None)
+            return GamePaths(root=root, game_dir=game_dir, win64=binary_dir, executable=exe)
 
     raise AbyssError(
-        "I couldn't verify this as a Subnautica 2 install. Select the folder that contains "
-        "the Subnautica2 folder (or the inner folder containing Binaries and Content)."
+        "I couldn't verify this as a Subnautica 2 install. Select the game folder containing "
+        "Subnautica2\\Content and Subnautica2\\Binaries\\Win64 (Steam/Epic) or WinGDK (Xbox/Game Pass)."
     )
 
 
@@ -191,11 +199,22 @@ def detect_game_install() -> GamePaths | None:
                 library / "steamapps" / "common" / "Subnautica2",
                 library / "steamapps" / "common" / "Subnautica 2",
             ])
-    # Epic Games / Xbox locations, when present.
-    for base in [Path("C:/Program Files/Epic Games"), Path("C:/XboxGames")]:
-        candidates.extend([base / "Subnautica2", base / "Subnautica 2"])
 
+    candidates.extend([
+        Path("C:/Program Files/Epic Games/Subnautica2"),
+        Path("C:/Program Files/Epic Games/Subnautica 2"),
+        Path("C:/XboxGames/Subnautica2"),
+        Path("C:/XboxGames/Subnautica 2"),
+        Path("C:/XboxGames/Subnautica2/Content"),
+        Path("C:/XboxGames/Subnautica 2/Content"),
+    ])
+
+    seen: set[str] = set()
     for candidate in candidates:
+        key = str(candidate).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
         if candidate.is_dir():
             try:
                 return resolve_game_paths(candidate)
@@ -213,13 +232,23 @@ def sha256_file(path: Path) -> str:
 
 
 def safe_relative(value: str) -> Path:
-    """Convert an archive/manifest relative path to a safe Windows path."""
+    """Convert an archive/manifest path to a safe Windows-relative path."""
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise AbyssError(f"Unsafe file path found: {value}")
     normalized = value.replace("\\", "/")
     pure = PurePosixPath(normalized)
     if pure.is_absolute() or not pure.parts or any(part in ("", ".", "..") for part in pure.parts):
         raise AbyssError(f"Unsafe file path found: {value}")
-    if re.match(r"^[A-Za-z]:", normalized):
-        raise AbyssError(f"Unsafe drive path found: {value}")
+    reserved_names = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    reserved_names.update(f"COM{index}" for index in range(1, 10))
+    reserved_names.update(f"LPT{index}" for index in range(1, 10))
+    for part in pure.parts:
+        # Colons can create NTFS alternate data streams; trailing dots/spaces and
+        # DOS device names are ambiguous or unusable on Windows.
+        if ":" in part or part.endswith((".", " ")):
+            raise AbyssError(f"Unsafe Windows path component found: {part}")
+        if part.split(".", 1)[0].upper() in reserved_names:
+            raise AbyssError(f"Unsafe Windows device-name path component found: {part}")
     return Path(*pure.parts)
 
 
@@ -231,20 +260,42 @@ def _safe_extract_zip(archive: Path, destination: Path) -> None:
         infos = zf.infolist()
         if len(infos) > max_files:
             raise AbyssError("This archive contains too many files to import safely.")
+
+        members: list[tuple[zipfile.ZipInfo, Path]] = []
+        seen: set[str] = set()
+        file_keys: set[str] = set()
         for info in infos:
-            rel = safe_relative(info.filename.rstrip("/")) if info.filename.rstrip("/") else None
-            if rel is None:
+            raw_name = info.filename.rstrip("/\\")
+            if not raw_name:
                 continue
-            # Reject symlinks in ZIP metadata. Mods should not need them.
+            rel = safe_relative(raw_name)
+            key = rel.as_posix().casefold()
+            if key in seen:
+                raise AbyssError(f"This archive contains duplicate or case-colliding paths: {rel}")
+            seen.add(key)
             mode = (info.external_attr >> 16) & 0xFFFF
             if (mode & 0o170000) == 0o120000:
                 raise AbyssError("This archive contains a symbolic link. For safety, ABYSS won't extract it.")
+            if not info.is_dir():
+                file_keys.add(key)
+                total += info.file_size
+                if total > max_total:
+                    raise AbyssError("This archive expands beyond the 3 GB safety limit.")
+            members.append((info, rel))
+
+        # A file cannot also be the parent directory of another archive entry.
+        for info, rel in members:
+            key = rel.as_posix().casefold()
+            parents = ["/".join(rel.parts[:index]).casefold() for index in range(1, len(rel.parts))]
+            if any(parent in file_keys for parent in parents):
+                raise AbyssError(f"This archive has a file/directory path collision at: {rel}")
+            if not info.is_dir() and any(item.startswith(key + "/") for item in file_keys):
+                raise AbyssError(f"This archive has a file/directory path collision at: {rel}")
+
+        for info, rel in members:
             if info.is_dir():
                 (destination / rel).mkdir(parents=True, exist_ok=True)
                 continue
-            total += info.file_size
-            if total > max_total:
-                raise AbyssError("This archive expands beyond the 3 GB safety limit.")
             target = destination / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info, "r") as src, target.open("wb") as dst:
@@ -486,8 +537,14 @@ class AbyssManager:
                 raise AbyssError("UE4SS is not installed. Open Dependencies and install the Subnautica 2 UE4SS package first.")
             return self.game.ue4ss_mods_dir
         if target_type == "pak":
+            # Keep the historical ~mods/LogicMods target for older library records.
             return self.game.pak_mods_dir
+        if target_type == "pak_root":
+            return self.game.pak_root
+        if target_type == "logicmod":
+            return self.game.logic_mods_dir
         raise AbyssError(f"Unknown mod target: {target_type}")
+
 
     def ue4ss_installed(self) -> bool:
         if not self.game:
@@ -547,10 +604,18 @@ class AbyssManager:
                     for file in loose_lua:
                         classified.append((file, "ue4ss", (Path(synthetic) / file.name).as_posix()))
 
-            # PAK bundle files: copy the package's .pak/.ucas/.utoc/.sig set.
+            # Standard asset/IO Store bundles go to Content/Paks. A LogicMods/
+            # top-level folder is the unambiguous signal for Blueprint LogicMods.
             pak_files = [p for p in _file_list(payload_root) if p.suffix.lower() in (".pak", ".ucas", ".utoc", ".sig")]
             for file in pak_files:
-                classified.append((file, "pak", file.name))
+                relative = file.relative_to(payload_root)
+                if relative.parts and relative.parts[0].casefold() == "logicmods":
+                    logic_relative = Path(*relative.parts[1:])
+                    if not logic_relative.parts:
+                        raise AbyssError("A LogicMods package must contain at least one mod file.")
+                    classified.append((file, "logicmod", logic_relative.as_posix()))
+                else:
+                    classified.append((file, "pak_root", relative.as_posix()))
 
             if not classified:
                 raise AbyssError(
@@ -770,32 +835,43 @@ class AbyssManager:
             destinations: list[tuple[dict, Path, Path]] = []
             for item in mod.get("files", []):
                 destination = self._resolve_mod_dest(item)
-                if str(destination).lower() in owners:
-                    raise AbyssError(f"File conflict: {destination.name} is already supplied by {owners[str(destination).lower()]}")
+                destination_key = str(destination).casefold()
+                if destination_key in owners:
+                    raise AbyssError(f"File conflict: {destination.name} is already supplied by {owners[destination_key]}")
                 stored = self.library_dir / mod_id / "files" / item["store"]
                 if not stored.is_file() or sha256_file(stored) != item.get("sha256"):
                     raise AbyssError(f"The library copy for {mod['name']} is missing or changed: {item['store']}")
-                if destination.exists():
+                if destination.exists() or destination.is_symlink():
                     raise AbyssError(
                         f"ABYSS won't overwrite an existing file: {destination}\n"
                         "Move that file out of the game folder or back it up manually, then try again."
                     )
                 destinations.append((item, stored, destination))
 
-            created: list[Path] = []
+            created: list[tuple[Path, str]] = []
+            previous_enabled = bool(mod.get("enabled"))
             try:
-                for _, stored, destination in destinations:
+                for item, stored, destination in destinations:
                     destination.parent.mkdir(parents=True, exist_ok=True)
-                    temp_dest = destination.with_name(destination.name + ".abyss-tmp")
-                    shutil.copy2(stored, temp_dest)
-                    temp_dest.replace(destination)
-                    created.append(destination)
+                    temp_dest = destination.with_name(
+                        destination.name + "." + uuid.uuid4().hex[:8] + ".abyss-tmp"
+                    )
+                    try:
+                        shutil.copy2(stored, temp_dest)
+                        temp_dest.replace(destination)
+                        created.append((destination, item["sha256"]))
+                    finally:
+                        temp_dest.unlink(missing_ok=True)
                 mod["enabled"] = True
                 self.save()
             except Exception:
-                for path in reversed(created):
+                # Keep the in-memory state consistent and only roll back files
+                # that still match the exact bytes this operation installed.
+                mod["enabled"] = previous_enabled
+                for path, expected_hash in reversed(created):
                     try:
-                        path.unlink(missing_ok=True)
+                        if path.is_file() and sha256_file(path) == expected_hash:
+                            path.unlink()
                     except OSError:
                         pass
                 raise
@@ -849,11 +925,11 @@ class AbyssManager:
         stage.mkdir()
         try:
             extract_archive(archive, stage)
-            dwmapi = next((p for p in stage.rglob("dwmapi.dll") if p.is_file()), None)
+            dwmapi = next((p for p in stage.rglob("*") if p.is_file() and p.name.casefold() == "dwmapi.dll"), None)
             ue4ss_dirs = [
                 p for p in stage.rglob("*")
-                if p.is_dir() and p.name.lower() == "ue4ss"
-                and any(x.name.lower() == "ue4ss.dll" for x in p.rglob("*"))
+                if p.is_dir() and p.name.casefold() == "ue4ss"
+                and any(x.is_file() and x.name.casefold() == "ue4ss.dll" for x in p.rglob("*"))
             ]
             if not dwmapi or not ue4ss_dirs:
                 raise AbyssError(
@@ -1029,14 +1105,22 @@ class AbyssManager:
                     continue
 
             try:
-                if is_installed and dest.exists():
-                    dest.unlink()
                 if backup_file:
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    restore_temp = dest.with_name(dest.name + ".abyss-restore-tmp")
-                    shutil.copy2(backup_file, restore_temp)
-                    restore_temp.replace(dest)
-                    restored += 1
+                    restore_temp = dest.with_name(
+                        dest.name + "." + uuid.uuid4().hex[:8] + ".abyss-restore-tmp"
+                    )
+                    try:
+                        shutil.copy2(backup_file, restore_temp)
+                        if rec.get("original_hash") and sha256_file(restore_temp) != rec["original_hash"]:
+                            raise OSError("The recovery copy failed its integrity check.")
+                        # Replace the managed file atomically instead of deleting it first.
+                        restore_temp.replace(dest)
+                        restored += 1
+                    finally:
+                        restore_temp.unlink(missing_ok=True)
+                elif is_installed and dest.exists():
+                    dest.unlink()
             except OSError as exc:
                 warnings.append(f"Couldn't restore {dest}: {exc}")
                 remaining.append(rec)
@@ -1048,6 +1132,7 @@ class AbyssManager:
             self.dependencies.pop("ue4ss", None)
         self.save()
         return restored, warnings
+
 
     def external_mods(self) -> list[dict]:
         """Find mod files already present in game folders but not owned by ABYSS."""
