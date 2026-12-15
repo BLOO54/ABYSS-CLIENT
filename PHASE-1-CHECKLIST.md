@@ -1,9 +1,10 @@
 # ABYSS CLIENT — Phase 1 Foundation Checklist
 
 Implementation branch: phase-1-foundation-overhaul  
-Version target: 1.5.7  
+Version target: 1.5.8  
 **Merged to main:** 2026-12-15  
-**Release:** https://github.com/BLOO54/ABYSS-CLIENT/releases/tag/v1.5.7  
+**Previous foundation release:** https://github.com/BLOO54/ABYSS-CLIENT/releases/tag/v1.5.7  
+**Follow-up patch target:** v1.5.8  
 Purpose: complete the foundation work shown as Phase 1 on the ABYSS CLIENT 2.0 roadmap. This is a plain-text engineering checklist; it is not a promise that the entire 2.0 roadmap is complete.
 
 ## Completed in code
@@ -18,6 +19,7 @@ Purpose: complete the foundation work shown as Phase 1 on the ABYSS CLIENT 2.0 r
 - [x] Updated shared buttons, navigation states, tree/list styling, and the mod filter combobox to look cleaner and less blocky.
 - [x] Improved the Dependencies page wording so runtime requirements are not confused with optional archive tools.
 - [x] Added WinGDK alongside Win64 when resolving game folders; the UE4SS install target follows the detected binary folder.
+- [x] Made Xbox/Game Pass diagnostics distinguish a store-managed WinGDK package from a missing Steam/Epic executable, and added a clear Xbox-app launch message.
 - [x] Added Xbox/Game Pass-style Content/Subnautica2 path candidates while retaining Steam/Epic-style layouts.
 - [x] Routed standard .pak, .ucas, .utoc, and .sig bundle companions to Content/Paks.
 - [x] Preserved top-level LogicMods package structure and routed those files to Content/Paks/LogicMods.
@@ -44,6 +46,7 @@ Important limitation: the app does not silently download UE4SS from Nexus. Nexus
 
 - [x] Windows CI regression suite passed (53 tests) on the Phase 1 branch and after merge.
 - [x] v1.5.7 Windows EXE package, frozen-runtime startup smoke test, and embedded-icon verification passed; GitHub release assets were published.
+- [ ] v1.5.8 Xbox launch-guidance follow-up CI and EXE release checks.
 - [ ] Manual visual check confirms there is only one close button on the user's Windows desktop.
 - [ ] Manual check confirms the refreshed interface scales and behaves correctly on the user's display.
 - [ ] Manual test with the actual currently supported Subnautica 2 UE4SS package on a stable game branch.

@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from abyss_core import AbyssManager, GamePaths, _normalize_github_update_url
+from abyss_core import AbyssManager, GamePaths, AbyssError, launch_game, _normalize_github_update_url
 
 
 class FakeResponse:
@@ -361,6 +361,25 @@ class AbyssCoreTests(unittest.TestCase):
         self.assertTrue(record["enabled"])
         self.assertTrue((self.game_dir / "Content" / "Paks" / "Terrain.utoc").is_file())
         self.assertTrue((self.game_dir / "Content" / "Paks" / "Terrain.ucas").is_file())
+
+
+    def test_wingdk_diagnostics_and_launch_guidance(self):
+        root = Path(self.temp.name) / "XboxGames" / "Subnautica 2"
+        game_dir = root / "Content" / "Subnautica2"
+        (game_dir / "Content" / "Paks").mkdir(parents=True)
+        binary = game_dir / "Binaries" / "WinGDK"
+        binary.mkdir(parents=True)
+        self.manager.set_game(root)
+
+        executable_check = next(
+            item for item in self.manager.diagnostics() if item[0] == "Game executable"
+        )
+        self.assertEqual(executable_check[1], "Store-managed")
+        self.assertIn("Xbox app", executable_check[2])
+        with self.assertRaises(AbyssError) as raised:
+            launch_game(self.manager.game)
+        self.assertIn("Xbox app", str(raised.exception))
+        self.assertIn("still manage mods", str(raised.exception))
 
 
 if __name__ == "__main__":

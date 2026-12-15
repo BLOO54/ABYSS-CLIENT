@@ -1,4 +1,4 @@
-# ABYSS CLIENT v1.5.7
+# ABYSS CLIENT v1.5.8
 
 Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing name and logo while bringing a cleaner deep-ocean interface, a custom frameless title bar, safer mod-file handling, and broader game-install detection.
 
@@ -6,7 +6,7 @@ Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing
 
 - Import, enable, disable, and remove supported UE4SS and PAK mods.
 - Route standard .pak, .ucas, .utoc, and companion .sig bundles into Content/Paks; keep Blueprint LogicMods packages under Content/Paks/LogicMods.
-- Detect Steam/Epic-style Binaries/Win64 and Xbox/Game Pass-style Binaries/WinGDK install layouts.
+- Detect Steam/Epic-style Binaries/Win64 and Xbox/Game Pass-style Binaries/WinGDK install layouts, with Xbox-specific diagnostics and launch guidance.
 - Install the Subnautica 2-specific UE4SS package from a downloaded archive, with original game-file backups and hash verification.
 - Explain the dependency split: UE4SS is for UE4SS Lua/script/DLL mods; standard PAK asset mods do not need UE4SS; 7-Zip is optional and only needed for .7z / .rar archives.
 - Search and filter installed mods, inspect metadata, and check supported GitHub release sources for updates.
