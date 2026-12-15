@@ -2047,7 +2047,7 @@ class AbyssClient:
             self._log(f"ABYSS CLIENT {APP_VERSION} is up to date.")
             self.dialogs.showinfo(
                 "You're up to date",
-                f"You're running ABYSS CLIENT {APP_VERSION}.\\n"
+                f"You're running ABYSS CLIENT {APP_VERSION}.\n"
                 f"The latest stable release is {release.tag}.",
                 parent=self.root,
             )
@@ -2061,13 +2061,13 @@ class AbyssClient:
         if len(notes) > 600:
             notes = notes[:600].rstrip() + "…"
         message = (
-            f"A new ABYSS CLIENT version is available.\\n\\n"
-            f"Installed: {APP_VERSION}\\nLatest: {release.tag}\\n"
+            f"A new ABYSS CLIENT version is available.\n\n"
+            f"Installed: {APP_VERSION}\nLatest: {release.tag}\n"
         )
         if notes:
-            message += f"\\nRelease notes:\\n{notes}\\n"
+            message += f"\nRelease notes:\n{notes}\n"
         message += (
-            "\\nUse the INSTALL UPDATE button in the top-right corner to "
+            "\nUse the INSTALL UPDATE button in the top-right corner to "
             "download and install it. ABYSS will close and restart."
         )
         self.dialogs.showinfo(
