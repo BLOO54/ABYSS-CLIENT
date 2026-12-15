@@ -291,6 +291,85 @@ def _powershell_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _resolve_update_paths(downloaded_exe: Path, current_exe: Path, data_dir: Path) -> tuple[Path, Path]:
+    """Resolve the running app and downloaded update, including safe fallbacks."""
+    target_candidates = [Path(current_exe), Path(sys.executable)]
+    if getattr(sys, "argv", None) and sys.argv[0]:
+        target_candidates.append(Path(sys.argv[0]))
+
+    target = None
+    attempted_targets: list[str] = []
+    seen_targets: set[str] = set()
+    for candidate in target_candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except OSError:
+            continue
+        key = str(resolved).casefold()
+        if key in seen_targets:
+            continue
+        seen_targets.add(key)
+        attempted_targets.append(str(resolved))
+        if resolved.is_file():
+            target = resolved
+            break
+
+    updates_dir = Path(data_dir).expanduser().resolve() / "Updates"
+    source_candidates = [Path(downloaded_exe)]
+    if updates_dir.is_dir():
+        try:
+            source_candidates.extend(
+                sorted(
+                    updates_dir.glob("ABYSS-*-download.exe"),
+                    key=lambda item: item.stat().st_mtime,
+                    reverse=True,
+                )
+            )
+        except OSError:
+            pass
+
+    source = None
+    attempted_sources: list[str] = []
+    seen_sources: set[str] = set()
+    for candidate in source_candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except OSError:
+            continue
+        key = str(resolved).casefold()
+        if key in seen_sources:
+            continue
+        seen_sources.add(key)
+        attempted_sources.append(str(resolved))
+        if resolved.is_file():
+            try:
+                with resolved.open("rb") as stream:
+                    if stream.read(2) == b"MZ":
+                        source = resolved
+                        break
+            except OSError:
+                continue
+
+    if target is None or source is None:
+        parts = []
+        if target is None:
+            parts.append(
+                "Running ABYSS executable not found. Checked:\n- " +
+                ("\n- ".join(attempted_targets) if attempted_targets else str(current_exe))
+            )
+        if source is None:
+            parts.append(
+                "Downloaded update not found or not a valid Windows EXE. Checked:\n- " +
+                ("\n- ".join(attempted_sources) if attempted_sources else str(downloaded_exe))
+            )
+            parts.append(f"Update download folder: {updates_dir}")
+        raise UpdateError("\n\n".join(parts))
+
+    if target == source:
+        raise UpdateError("The downloaded update path unexpectedly matches the running application.")
+    return target, source
+
+
 def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -> None:
     """Launch and verify a detached Windows helper before closing the app."""
     if os.name != "nt":
@@ -298,17 +377,13 @@ def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -
     if not getattr(sys, "frozen", False):
         raise UpdateError("Run the packaged ABYSS.exe to use one-click self-updates.")
 
-    target = Path(current_exe).resolve()
-    source = Path(downloaded_exe).resolve()
-    if not target.is_file() or not source.is_file():
-        raise UpdateError("The current or downloaded ABYSS executable could not be found.")
-    if target == source:
-        raise UpdateError("The downloaded update path unexpectedly matches the running application.")
+    target, source = _resolve_update_paths(downloaded_exe, current_exe, data_dir)
 
     script_dir = Path(data_dir) / "Updates"
     script_dir.mkdir(parents=True, exist_ok=True)
     script_path = script_dir / "install-abyss-update.ps1"
     backup = target.with_name(target.name + ".previous")
+    staged = target.with_name(target.stem + ".update-staging.exe")
     log_path = script_dir / "install.log"
     ready_marker = script_dir / "install-started.txt"
     launcher_log = script_dir / "install-launcher.log"
@@ -318,6 +393,7 @@ def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -
     script = f"""$ErrorActionPreference = 'Stop'
 $TargetExe = {_powershell_literal(str(target))}
 $NewExe = {_powershell_literal(str(source))}
+$StagedExe = {_powershell_literal(str(staged))}
 $BackupExe = {_powershell_literal(str(backup))}
 $LogPath = {_powershell_literal(str(log_path))}
 $ReadyMarker = {_powershell_literal(str(ready_marker))}
@@ -339,16 +415,28 @@ try {{
         Start-Sleep -Milliseconds 400
     }}
     if (-not (Test-Path -LiteralPath $NewExe -PathType Leaf)) {{
-        throw 'The downloaded update file is missing.'
+        throw "The downloaded update file is missing: $NewExe"
     }}
     if (-not (Test-Path -LiteralPath (Split-Path -Parent $TargetExe) -PathType Container)) {{
-        throw 'The application folder is missing.'
+        throw "The application folder is missing: $(Split-Path -Parent $TargetExe)"
+    }}
+
+    # Stage beside the running app so final replacement stays on the same volume.
+    Copy-Item -LiteralPath $NewExe -Destination $StagedExe -Force
+    $DownloadedLength = (Get-Item -LiteralPath $NewExe).Length
+    $StagedLength = (Get-Item -LiteralPath $StagedExe).Length
+    if ($DownloadedLength -ne $StagedLength) {{
+        throw 'The staged update size did not match the downloaded file.'
+    }}
+    if ((Get-FileHash -LiteralPath $NewExe -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath $StagedExe -Algorithm SHA256).Hash) {{
+        throw 'The staged update failed its SHA-256 verification.'
     }}
 
     if (Test-Path -LiteralPath $BackupExe) {{ Remove-Item -LiteralPath $BackupExe -Force }}
     Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force
     $MovedOld = $true
-    Move-Item -LiteralPath $NewExe -Destination $TargetExe -Force
+    Move-Item -LiteralPath $StagedExe -Destination $TargetExe -Force
     Write-UpdateLog 'New ABYSS executable installed; launching it.'
     Start-Process -FilePath $TargetExe
     Write-UpdateLog 'Update handoff completed.'
