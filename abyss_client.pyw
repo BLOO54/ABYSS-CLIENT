@@ -1133,8 +1133,8 @@ class AbyssClient:
         installed = ue4ss_state == "Installed"
         state_color = COLORS["green"] if installed else COLORS["red"] if ue4ss_state == "Partial install" else COLORS["yellow"]
         self._label(ue4ss, ue4ss_state, 19, state_color, True).pack(anchor="w", pady=(13, 3))
-        self._label(ue4ss, "Required for UE4SS Lua/script and DLL mods. Standard PAK and IO Store asset mods do not need it.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
-        self._label(ue4ss, "Use the stable Subnautica 2 UE4SS package from the linked Nexus page. Experimental game branches may require a matching build.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
+        self._label(ue4ss, "UE4SS is required by most gameplay mods, including script/DLL mods and Blueprint mods installed under LogicMods. Simple asset-only PAK/IO Store mods may not need it; check each mod's requirements.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
+        self._label(ue4ss, "For playing, choose the non-DEV UE4SS package. The linked Subnautica 2 build is for the stable game branch and does not work on the Experimental branch.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
         self._label(ue4ss, f"Install target detected by ABYSS: {self.manager.game.win64 if self.manager.game else 'Game folder not set'}", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(0, 12))
         row = tk.Frame(ue4ss, bg=COLORS["panel"])
         row.pack(fill="x")
