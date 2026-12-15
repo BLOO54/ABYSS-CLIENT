@@ -11,7 +11,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from abyss_window import apply_windows_borderless_style
+from abyss_window import apply_windows_borderless_style, begin_native_window_drag
 
 from abyss_updater import (
     APP_VERSION,
@@ -268,6 +268,7 @@ class AbyssClient:
         self.dialogs = AbyssDialogService(self.root, COLORS, FONT)
         self.update_button: tk.Button | None = None
         self._window_drag_offset = None
+        self._last_window_click_time = None
         self._window_maximized = False
         self._restore_geometry = "1440x920"
         self._resize_state = None
@@ -489,7 +490,10 @@ class AbyssClient:
         for widget in (bar, left):
             widget.bind("<ButtonPress-1>", self._begin_window_drag)
             widget.bind("<B1-Motion>", self._move_window)
-            widget.bind("<Double-Button-1>", lambda _e: self._toggle_maximize())
+            # Windows double-click handling is implemented in _begin_window_drag
+            # because the native non-client move loop consumes the click pair.
+            if os.name != "nt":
+                widget.bind("<Double-Button-1>", lambda _e: self._toggle_maximize())
 
     def _window_control(self, parent, label, command, hover, close=False):
         button = tk.Button(
@@ -507,7 +511,60 @@ class AbyssClient:
     def _begin_window_drag(self, event):
         if self._window_maximized:
             self._window_drag_offset = None
-            return
+            self._last_window_click_time = None
+            return "break"
+
+        if os.name == "nt":
+            border = 7
+            x = event.x_root - self.root.winfo_rootx()
+            y = event.y_root - self.root.winfo_rooty()
+            width, height = self.root.winfo_width(), self.root.winfo_height()
+            on_resize_edge = (
+                x <= border or x >= width - border
+                or y <= border or y >= height - border
+            )
+            if on_resize_edge:
+                # Let the global resize bindings handle the window edge.
+                self._window_drag_offset = None
+                self._last_window_click_time = None
+                return
+
+            click_time = getattr(event, "time", None)
+            if click_time is not None and self._last_window_click_time is not None:
+                elapsed = (int(click_time) - self._last_window_click_time) & 0xFFFFFFFF
+                double_click_ms = 500
+                try:
+                    import ctypes
+                    double_click_ms = int(ctypes.windll.user32.GetDoubleClickTime())
+                except Exception:
+                    pass
+                if 0 <= elapsed <= double_click_ms:
+                    self._last_window_click_time = None
+                    self._window_drag_offset = None
+                    self._toggle_maximize()
+                    return "break"
+
+            start_position = (self.root.winfo_x(), self.root.winfo_y())
+            self._window_drag_offset = None
+            try:
+                started = begin_native_window_drag(self.root)
+            except Exception as exc:
+                self._log(f"Native window dragging failed; using fallback: {exc}")
+                started = False
+
+            if started:
+                end_position = (self.root.winfo_x(), self.root.winfo_y())
+                if end_position == start_position and click_time is not None:
+                    self._last_window_click_time = int(click_time)
+                else:
+                    # A real drag is not the first half of a double-click.
+                    self._last_window_click_time = None
+                return "break"
+
+            # Keep a functional fallback if Windows rejects the native call.
+            if click_time is not None:
+                self._last_window_click_time = int(click_time)
+
         self._window_drag_offset = (event.x_root - self.root.winfo_x(),
                                     event.y_root - self.root.winfo_y())
 
@@ -516,6 +573,7 @@ class AbyssClient:
             return
         x = event.x_root - self._window_drag_offset[0]
         y = event.y_root - self._window_drag_offset[1]
+        self._last_window_click_time = None
         self.root.geometry(f"+{x}+{y}")
 
     def _minimize_window(self):
