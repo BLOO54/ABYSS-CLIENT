@@ -8,7 +8,7 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, ttk
 
 from abyss_updater import (
     APP_VERSION,
@@ -36,26 +36,13 @@ from abyss_core import (
 # standard Windows Python installer, so no pip packages are required.
 
 COLORS = {
-    # Deep-ocean surfaces with a brighter bioluminescent accent.
-    "bg": "#07111D",
-    "sidebar": "#091726",
-    "panel": "#0E1D2D",
-    "panel2": "#14283D",
-    "panel3": "#1B3852",
-    "line": "#223F58",
-    "text": "#EDF6FF",
-    "muted": "#A1B7CC",
-    "dim": "#6E879D",
-    "accent": "#35D8E6",
-    "accent_hover": "#6CEAF2",
-    "accent_ink": "#06202A",
-    "blue": "#6BAEFF",
-    "green": "#5DE2B5",
-    "yellow": "#F5C875",
-    "red": "#FF7892",
-    "hero": "#0C2942",
-    "hero_line": "#24516C",
-    "input": "#0A1725",
+    "bg": "#050B14", "chrome": "#071522", "sidebar": "#081827",
+    "panel": "#0B1D2D", "panel2": "#10283A", "panel3": "#173B52",
+    "line": "#1C4054", "line_bright": "#25647A",
+    "text": "#F0FAFF", "muted": "#A0BDCE", "dim": "#648499",
+    "accent": "#39DCE8", "accent_hover": "#83F0F4", "accent_ink": "#03151C",
+    "blue": "#69AFFF", "green": "#6BE7B7", "yellow": "#FFC76B", "red": "#FF718D",
+    "hero": "#09283B", "hero_line": "#1E5A70", "input": "#071522",
 }
 
 
@@ -68,25 +55,169 @@ def resource_path(relative: str) -> Path:
     return base / relative
 
 
+class AbyssDialogService:
+    """Silent ABYSS-branded modals; never opens native Windows message boxes."""
+
+    def __init__(self, root, colors, font):
+        self.root, self.colors, self.font = root, colors, font
+
+    def _button(self, parent, label, callback, primary=False):
+        c = self.colors
+        bg = c["accent"] if primary else c["panel2"]
+        fg = c["accent_ink"] if primary else c["text"]
+        hover = c["accent_hover"] if primary else c["panel3"]
+        button = tk.Button(parent, text=label, command=callback, bg=bg, fg=fg,
+                           activebackground=hover, activeforeground=fg,
+                           relief="flat", bd=0, padx=16, pady=9,
+                           cursor="hand2", font=(self.font, 9, "bold"),
+                           highlightthickness=0)
+        button.bind("<Enter>", lambda _e: button.configure(bg=hover))
+        button.bind("<Leave>", lambda _e: button.configure(bg=bg))
+        return button
+
+    def _show(self, title, message, kind="info", buttons=None, parent=None,
+              extra=None, initialvalue=None, text_entry=False):
+        c, owner = self.colors, parent or self.root
+        result = {"value": None}
+        dialog = tk.Toplevel(self.root)
+        dialog.overrideredirect(True)
+        dialog.transient(self.root)
+        dialog.configure(bg=c["line_bright"])
+        shell = tk.Frame(dialog, bg=c["panel"],
+                         highlightbackground=c["line_bright"], highlightthickness=1)
+        shell.pack(fill="both", expand=True, padx=1, pady=1)
+        accent = {"info": c["accent"], "success": c["green"], "warning": c["yellow"],
+                  "error": c["red"], "update": c["blue"]}.get(kind, c["accent"])
+
+        titlebar = tk.Frame(shell, bg=c["chrome"], height=42)
+        titlebar.pack(fill="x")
+        titlebar.pack_propagate(False)
+        tk.Frame(titlebar, bg=accent, width=4).pack(side="left", fill="y")
+        tk.Label(titlebar, text=f"  ABYSS  /  {str(title).upper()}",
+                 bg=c["chrome"], fg=c["text"], font=(self.font, 8, "bold")).pack(side="left", fill="y")
+
+        def finish(value):
+            result["value"] = value
+            try:
+                dialog.grab_release()
+                dialog.destroy()
+            except tk.TclError:
+                pass
+
+        tk.Button(titlebar, text="×", command=lambda: finish(None),
+                  bg=c["chrome"], fg=c["muted"], activebackground=c["red"],
+                  activeforeground=c["text"], relief="flat", bd=0,
+                  width=4, font=(self.font, 14)).pack(side="right", fill="y")
+
+        body = tk.Frame(shell, bg=c["panel"], padx=22, pady=20)
+        body.pack(fill="both", expand=True)
+        icon = tk.Canvas(body, width=48, height=48, bg=c["panel"], highlightthickness=0)
+        icon.pack(side="left", anchor="n", padx=(0, 16))
+        glyph = {"info": "i", "success": "✓", "warning": "!", "error": "×", "update": "↑"}.get(kind, "i")
+        icon.create_oval(3, 3, 45, 45, outline=accent, width=2, fill=c["panel2"])
+        icon.create_text(24, 23, text=glyph, fill=accent, font=(self.font, 18, "bold"))
+        content = tk.Frame(body, bg=c["panel"])
+        content.pack(side="left", fill="both", expand=True)
+        tk.Label(content, text=str(title), bg=c["panel"], fg=c["text"],
+                 font=(self.font, 15, "bold"), anchor="w", justify="left").pack(
+                     anchor="w", fill="x", pady=(0, 8))
+        tk.Label(content, text=str(message), bg=c["panel"], fg=c["muted"],
+                 font=(self.font, 9), anchor="w", justify="left",
+                 wraplength=485).pack(anchor="w", fill="x")
+        if extra:
+            panel = tk.Frame(content, bg=c["panel2"], padx=11, pady=9)
+            panel.pack(fill="x", pady=(12, 0))
+            tk.Label(panel, text=str(extra), bg=c["panel2"], fg=c["accent"],
+                     font=(self.font, 8, "bold"), justify="left",
+                     wraplength=470).pack(anchor="w")
+
+        field = None
+        if text_entry:
+            field = tk.Entry(content, bg=c["input"], fg=c["text"],
+                             insertbackground=c["accent"], relief="flat", bd=0,
+                             font=(self.font, 10), highlightthickness=1,
+                             highlightbackground=c["line"], highlightcolor=c["accent"])
+            field.pack(fill="x", pady=(13, 0), ipady=8)
+            field.insert(0, initialvalue or "")
+
+        actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=(2, 17))
+        actions.pack(fill="x")
+        defs = buttons or [("GOT IT", "ok", True)]
+        for label, value, primary in defs:
+            def handler(selected=value):
+                finish(field.get().strip() if selected == "__entry__" and field else selected)
+            self._button(actions, label, handler, primary=primary).pack(side="right", padx=(8, 0))
+
+        dialog.update_idletasks()
+        width = max(430, min(650, dialog.winfo_reqwidth() + 8))
+        height = max(190, min(470, dialog.winfo_reqheight() + 4))
+        try:
+            owner.update_idletasks()
+            ox, oy = owner.winfo_rootx(), owner.winfo_rooty()
+            ow, oh = max(owner.winfo_width(), 1), max(owner.winfo_height(), 1)
+        except tk.TclError:
+            ox = oy = 0
+            ow, oh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        dialog.geometry(f"{width}x{height}+{ox+max(0,(ow-width)//2)}+{oy+max(0,(oh-height)//2)}")
+        dialog.grab_set()
+        dialog.focus_force()
+        if field:
+            field.focus_set()
+        dialog.bind("<Escape>", lambda _e: finish(None))
+        dialog.bind("<Return>", lambda _e: finish(
+            field.get().strip() if field else defs[0][1]
+        ))
+        self.root.wait_window(dialog)
+        return result["value"]
+
+    def showinfo(self, title, message, parent=None, **_kwargs):
+        return self._show(title, message, "info", parent=parent)
+
+    def showerror(self, title, message, parent=None, **_kwargs):
+        return self._show(title, message, "error", parent=parent)
+
+    def showwarning(self, title, message, parent=None, **_kwargs):
+        return self._show(title, message, "warning", parent=parent)
+
+    def askyesno(self, title, message, parent=None, **_kwargs):
+        return self._show(title, message, "warning",
+                          [("YES", True, True), ("NO", False, False)], parent=parent) is True
+
+    def askyesnocancel(self, title, message, parent=None, **_kwargs):
+        return self._show(title, message, "warning",
+                          [("YES", True, True), ("NO", False, False),
+                           ("CANCEL", None, False)], parent=parent)
+
+    def askstring(self, title, prompt, parent=None, initialvalue=None, **_kwargs):
+        return self._show(title, prompt, "info",
+                          [("SAVE", "__entry__", True), ("CANCEL", None, False)],
+                          parent=parent, initialvalue=initialvalue, text_entry=True)
+
+
 class AbyssClient:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("ABYSS CLIENT  |  MOD MANAGER")
-        self.root.geometry("1380x900")
-        self.root.minsize(1120, 740)
-        self.root.configure(bg=COLORS["bg"])
+        self.root.title("ABYSS CLIENT")
+        self.root.overrideredirect(True)
+        self.root.geometry("1440x920")
+        self.root.minsize(1180, 760)
+        self.root.configure(bg=COLORS["line"])
         self.root.option_add("*Font", (FONT, 10))
+        self.app_icon_image = None
         self.logo_image = None
+        self.title_logo_image = None
         self.hero_image = None
         try:
             self.root.iconbitmap(default=str(resource_path("abyss_icon.ico")))
+            self.app_icon_image = tk.PhotoImage(file=str(resource_path("abyss_runtime_icon.png")))
+            self.logo_image = self.app_icon_image.subsample(8, 8)
+            self.title_logo_image = self.app_icon_image.subsample(16, 16)
+            self.hero_image = self.app_icon_image.subsample(4, 4)
+            self.root.iconphoto(True, self.title_logo_image, self.logo_image)
         except (tk.TclError, OSError):
-            pass
-        try:
-            self.logo_image = tk.PhotoImage(file=str(resource_path("abyss_logo.png")))
-            self.hero_image = tk.PhotoImage(file=str(resource_path("abyss_hero.png")))
-        except (tk.TclError, OSError):
+            self.app_icon_image = None
             self.logo_image = None
+            self.title_logo_image = None
             self.hero_image = None
 
         self.manager = AbyssManager()
@@ -109,12 +240,23 @@ class AbyssClient:
         self.mod_search_var = tk.StringVar(value="")
         self.mod_filter_var = tk.StringVar(value="All")
         self.mod_details_text: tk.Text | None = None
+        self.dialogs = AbyssDialogService(self.root, COLORS, FONT)
         self.update_button: tk.Button | None = None
+        self._window_drag_offset = None
+        self._window_maximized = False
+        self._restore_geometry = "1440x920"
+        self._resize_state = None
+        self.maximize_button: tk.Button | None = None
 
         self._configure_styles()
         self._build_shell()
         self.show_page("dashboard")
+        self.root.bind("<Map>", self._on_root_map, add="+")
+        self.root.bind_all("<ButtonPress-1>", self._begin_window_resize, add="+")
+        self.root.bind_all("<B1-Motion>", self._perform_window_resize, add="+")
+        self.root.bind_all("<ButtonRelease-1>", self._end_window_resize, add="+")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.after(160, self._apply_windows_taskbar_style)
 
     def _configure_styles(self):
         style = ttk.Style(self.root)
@@ -122,156 +264,273 @@ class AbyssClient:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure(
-            "Abyss.Treeview",
-            background=COLORS["panel"],
-            fieldbackground=COLORS["panel"],
-            foreground=COLORS["text"],
-            borderwidth=0,
-            relief="flat",
-            rowheight=40,
-            font=(FONT, 10),
-        )
-        style.configure(
-            "Abyss.Treeview.Heading",
-            background=COLORS["panel2"],
-            foreground=COLORS["dim"],
-            relief="flat",
-            borderwidth=0,
-            font=(FONT, 9, "bold"),
-            padding=(12, 12),
-        )
-        style.map(
-            "Abyss.Treeview",
-            background=[("selected", COLORS["panel3"])],
-            foreground=[("selected", COLORS["text"])],
-        )
-        style.configure(
-            "Abyss.Vertical.TScrollbar",
-            background=COLORS["panel2"],
-            troughcolor=COLORS["bg"],
-            bordercolor=COLORS["bg"],
-            arrowcolor=COLORS["muted"],
-            relief="flat",
-        )
-        style.configure(
-            "Abyss.TEntry",
-            fieldbackground=COLORS["input"],
-            foreground=COLORS["text"],
-            bordercolor=COLORS["line"],
-            lightcolor=COLORS["line"],
-            darkcolor=COLORS["line"],
-            padding=9,
-        )
+        style.configure("Abyss.Treeview", background=COLORS["panel"],
+                        fieldbackground=COLORS["panel"], foreground=COLORS["text"],
+                        borderwidth=0, relief="flat", rowheight=42, font=(FONT, 10))
+        style.configure("Abyss.Treeview.Heading", background=COLORS["panel2"],
+                        foreground=COLORS["dim"], relief="flat", borderwidth=0,
+                        font=(FONT, 8, "bold"), padding=(12, 13))
+        style.map("Abyss.Treeview", background=[("selected", COLORS["panel3"])],
+                  foreground=[("selected", COLORS["text"])])
+        style.configure("Abyss.Vertical.TScrollbar", background=COLORS["panel2"],
+                        troughcolor=COLORS["bg"], bordercolor=COLORS["bg"],
+                        arrowcolor=COLORS["muted"], relief="flat")
 
     def _build_shell(self):
-        shell = tk.Frame(self.root, bg=COLORS["bg"])
+        outer = tk.Frame(self.root, bg=COLORS["bg"],
+                         highlightbackground=COLORS["line_bright"], highlightthickness=1)
+        outer.pack(fill="both", expand=True)
+        self._build_window_bar(outer)
+        shell = tk.Frame(outer, bg=COLORS["bg"])
         shell.pack(fill="both", expand=True)
 
-        # Fixed navigation rail.
-        self.sidebar = tk.Frame(shell, bg=COLORS["sidebar"], width=252)
+        self.sidebar = tk.Frame(shell, bg=COLORS["sidebar"], width=246)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
 
         brand = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        brand.pack(fill="x", padx=21, pady=(27, 31))
+        brand.pack(fill="x", padx=20, pady=(24, 28))
         if self.logo_image:
-            tk.Label(brand, image=self.logo_image, bg=COLORS["sidebar"]).pack(side="left")
+            tk.Label(brand, image=self.logo_image, bg=COLORS["sidebar"], bd=0).pack(side="left")
         else:
-            mark = tk.Canvas(brand, width=48, height=48, bg=COLORS["sidebar"], highlightthickness=0)
-            mark.pack(side="left")
-            mark.create_oval(4, 4, 44, 44, outline=COLORS["accent"], width=2)
-            mark.create_arc(10, 11, 38, 37, start=195, extent=150, style="arc", outline=COLORS["blue"], width=2)
-            mark.create_line(24, 8, 24, 40, fill=COLORS["accent"], width=2)
+            tk.Label(brand, text="A", bg=COLORS["sidebar"], fg=COLORS["accent"],
+                     font=(FONT, 36, "bold")).pack(side="left", padx=8)
         brand_text = tk.Frame(brand, bg=COLORS["sidebar"])
         brand_text.pack(side="left", padx=(12, 0))
-        tk.Label(brand_text, text="ABYSS", bg=COLORS["sidebar"], fg=COLORS["text"], font=(FONT, 18, "bold")).pack(anchor="w")
-        tk.Label(brand_text, text="MOD MANAGER", bg=COLORS["sidebar"], fg=COLORS["accent"], font=(FONT, 7, "bold")).pack(anchor="w", pady=(1, 0))
+        tk.Label(brand_text, text="ABYSS", bg=COLORS["sidebar"], fg=COLORS["text"],
+                 font=(FONT, 19, "bold")).pack(anchor="w")
+        tk.Label(brand_text, text="CLIENT  /  MOD CONTROL", bg=COLORS["sidebar"],
+                 fg=COLORS["accent"], font=(FONT, 7, "bold")).pack(anchor="w", pady=(3, 0))
+        tk.Label(self.sidebar, text="WORKSPACE", bg=COLORS["sidebar"], fg=COLORS["dim"],
+                 font=(FONT, 8, "bold")).pack(anchor="w", padx=22, pady=(0, 10))
 
-        tk.Label(
-            self.sidebar, text="WORKSPACE", bg=COLORS["sidebar"], fg=COLORS["dim"],
-            font=(FONT, 8, "bold"),
-        ).pack(anchor="w", padx=23, pady=(0, 10))
-        self.nav_buttons: dict[str, tk.Button] = {}
-        nav_items = [
-            ("dashboard", "◈", "Overview"),
-            ("mods", "▤", "My Mods"),
+        self.nav_buttons = {}
+        for key, glyph, label in [
+            ("dashboard", "◈", "Overview"), ("mods", "▦", "My Mods"),
             ("dependencies", "⬡", "Dependencies"),
             ("diagnostics", "⌁", "Diagnostics & Settings"),
-        ]
-        for key, glyph, label in nav_items:
+        ]:
+            active = key == "dashboard"
             button = tk.Button(
-                self.sidebar,
-                text=f"  {glyph}     {label}",
-                anchor="w",
+                self.sidebar, text=f"  {glyph}     {label}", anchor="w",
                 command=lambda page=key: self.show_page(page),
-                bg=COLORS["panel2"] if key == "dashboard" else COLORS["sidebar"],
-                fg=COLORS["text"] if key == "dashboard" else COLORS["muted"],
-                activebackground=COLORS["panel3"],
-                activeforeground=COLORS["text"],
-                relief="flat", bd=0, padx=14, pady=14,
-                font=(FONT, 10, "bold"), cursor="hand2",
-                highlightthickness=1 if key == "dashboard" else 0,
-                highlightbackground=COLORS["accent"] if key == "dashboard" else COLORS["sidebar"],
+                bg=COLORS["panel2"] if active else COLORS["sidebar"],
+                fg=COLORS["text"] if active else COLORS["muted"],
+                activebackground=COLORS["panel3"], activeforeground=COLORS["text"],
+                relief="flat", bd=0, padx=15, pady=15, font=(FONT, 10, "bold"),
+                cursor="hand2", highlightthickness=1 if active else 0,
+                highlightbackground=COLORS["accent"] if active else COLORS["sidebar"],
             )
-            button.pack(fill="x", padx=13, pady=3)
+            button.pack(fill="x", padx=12, pady=4)
             self.nav_buttons[key] = button
 
         tk.Frame(self.sidebar, bg=COLORS["sidebar"]).pack(fill="both", expand=True)
-
-        game_card = tk.Frame(
-            self.sidebar, bg=COLORS["panel"],
-            highlightbackground=COLORS["line"], highlightthickness=1,
-        )
-        game_card.pack(fill="x", padx=14, pady=(8, 12))
-        tk.Label(game_card, text="GAME STATUS", bg=COLORS["panel"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=14, pady=(13, 6))
+        game_card = tk.Frame(self.sidebar, bg=COLORS["panel"],
+                             highlightbackground=COLORS["line"], highlightthickness=1)
+        game_card.pack(fill="x", padx=13, pady=(8, 12))
+        tk.Label(game_card, text="GAME LINK", bg=COLORS["panel"], fg=COLORS["dim"],
+                 font=(FONT, 8, "bold")).pack(anchor="w", padx=14, pady=(13, 6))
         game_row = tk.Frame(game_card, bg=COLORS["panel"])
         game_row.pack(fill="x", padx=14, pady=(0, 8))
-        self.game_dot = tk.Label(game_row, text="●", bg=COLORS["panel"], fg=COLORS["green"] if self.manager.game else COLORS["yellow"], font=(FONT, 10))
+        self.game_dot = tk.Label(
+            game_row, text="●", bg=COLORS["panel"],
+            fg=COLORS["green"] if self.manager.game else COLORS["yellow"], font=(FONT, 10))
         self.game_dot.pack(side="left")
-        self.game_status_label = tk.Label(game_row, text="Detected" if self.manager.game else "Not configured", bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 10, "bold"))
+        self.game_status_label = tk.Label(
+            game_row, text="Detected" if self.manager.game else "Not configured",
+            bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 9, "bold"))
         self.game_status_label.pack(side="left", padx=7)
         tk.Button(
-            game_card, text="Game settings  →", command=lambda: self.show_page("diagnostics"),
-            bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel2"],
-            activeforeground=COLORS["accent_hover"], relief="flat", bd=0, anchor="w",
-            cursor="hand2", font=(FONT, 8, "bold"),
+            game_card, text="GAME SETTINGS  →",
+            command=lambda: self.show_page("diagnostics"), bg=COLORS["panel"],
+            fg=COLORS["accent"], activebackground=COLORS["panel2"],
+            activeforeground=COLORS["accent_hover"], relief="flat", bd=0,
+            anchor="w", cursor="hand2", font=(FONT, 8, "bold"),
         ).pack(fill="x", padx=14, pady=(0, 13))
-        tk.Label(
-            self.sidebar, text=f"ABYSS CLIENT  •  v{APP_VERSION}", bg=COLORS["sidebar"],
-            fg=COLORS["dim"], font=(FONT, 8, "bold"),
-        ).pack(anchor="w", padx=20, pady=(0, 17))
+        tk.Label(self.sidebar, text=f"ABYSS CLIENT  •  v{APP_VERSION}",
+                 bg=COLORS["sidebar"], fg=COLORS["dim"],
+                 font=(FONT, 8, "bold")).pack(anchor="w", padx=19, pady=(0, 16))
 
-        # Main workspace.
         main = tk.Frame(shell, bg=COLORS["bg"])
         main.pack(side="left", fill="both", expand=True)
-
-        topbar = tk.Frame(main, bg=COLORS["bg"], height=102)
-        topbar.pack(fill="x", padx=38, pady=(22, 0))
+        topbar = tk.Frame(main, bg=COLORS["bg"], height=92)
+        topbar.pack(fill="x", padx=34, pady=(20, 0))
         topbar.pack_propagate(False)
         title_area = tk.Frame(topbar, bg=COLORS["bg"])
         title_area.pack(side="left", fill="y")
-        self.header_title = tk.Label(title_area, text="Overview", bg=COLORS["bg"], fg=COLORS["text"], font=(FONT, 24, "bold"))
-        self.header_title.pack(anchor="w", pady=(2, 1))
-        self.header_subtitle = tk.Label(title_area, text="Your Subnautica 2 mod setup, at a glance.", bg=COLORS["bg"], fg=COLORS["muted"], font=(FONT, 10))
+        self.header_title = tk.Label(title_area, text="Overview", bg=COLORS["bg"],
+                                     fg=COLORS["text"], font=(FONT, 23, "bold"))
+        self.header_title.pack(anchor="w", pady=(4, 1))
+        self.header_subtitle = tk.Label(
+            title_area, text="Your Subnautica 2 mod setup, at a glance.",
+            bg=COLORS["bg"], fg=COLORS["muted"], font=(FONT, 9))
         self.header_subtitle.pack(anchor="w")
-
-        launch_btn = self._button(topbar, "▶  LAUNCH GAME", self.launch, primary=True, padx=17, pady=12)
-        launch_btn.pack(side="right", pady=15)
-        folder_btn = self._button(topbar, "OPEN GAME FOLDER", self.open_game_folder, secondary=True, padx=14, pady=12)
-        folder_btn.pack(side="right", padx=(0, 9), pady=15)
-        self.update_button = self._button(topbar, "↻  CHECK FOR UPDATES", self.check_for_updates, secondary=True, padx=14, pady=12)
-        self.update_button.pack(side="right", padx=(0, 9), pady=15)
-
+        self._button(topbar, "▶  LAUNCH GAME", self.launch, primary=True,
+                     padx=16, pady=11).pack(side="right", pady=13)
+        self._button(topbar, "OPEN GAME FOLDER", self.open_game_folder, secondary=True,
+                     padx=13, pady=11).pack(side="right", padx=(0, 8), pady=13)
+        self.update_button = self._button(
+            topbar, "↻  CHECK FOR UPDATES", self.check_for_updates,
+            secondary=True, padx=13, pady=11)
+        self.update_button.pack(side="right", padx=(0, 8), pady=13)
         self.page_host = tk.Frame(main, bg=COLORS["bg"])
-        self.page_host.pack(fill="both", expand=True, padx=38, pady=(12, 12))
-
-        statusbar = tk.Frame(main, bg=COLORS["sidebar"], height=36)
+        self.page_host.pack(fill="both", expand=True, padx=34, pady=(8, 12))
+        statusbar = tk.Frame(main, bg=COLORS["chrome"], height=34)
         statusbar.pack(fill="x", side="bottom")
         statusbar.pack_propagate(False)
-        self.status_label = tk.Label(statusbar, textvariable=self.status_var, bg=COLORS["sidebar"], fg=COLORS["muted"], font=(FONT, 8))
-        self.status_label.pack(side="left", padx=19)
-        tk.Label(statusbar, text="ABYSS CLIENT  •  LOCAL MOD MANAGEMENT", bg=COLORS["sidebar"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(side="right", padx=19)
+        tk.Label(statusbar, textvariable=self.status_var, bg=COLORS["chrome"],
+                 fg=COLORS["muted"], font=(FONT, 8)).pack(side="left", padx=17)
+        tk.Label(statusbar, text="LOCAL MOD CONTROL  /  SUBNAUTICA 2",
+                 bg=COLORS["chrome"], fg=COLORS["dim"],
+                 font=(FONT, 8, "bold")).pack(side="right", padx=17)
+
+    def _build_window_bar(self, parent):
+        bar = tk.Frame(parent, bg=COLORS["chrome"], height=46)
+        bar.pack(fill="x")
+        bar.pack_propagate(False)
+        left = tk.Frame(bar, bg=COLORS["chrome"])
+        left.pack(side="left", fill="y", padx=(14, 0))
+        if self.title_logo_image:
+            tk.Label(left, image=self.title_logo_image, bg=COLORS["chrome"], bd=0).pack(side="left", pady=5)
+        tk.Label(left, text="ABYSS CLIENT", bg=COLORS["chrome"], fg=COLORS["text"],
+                 font=(FONT, 9, "bold")).pack(side="left", padx=(9, 0))
+        tk.Label(left, text=f"v{APP_VERSION}", bg=COLORS["chrome"], fg=COLORS["dim"],
+                 font=(FONT, 8)).pack(side="left", padx=(8, 0))
+
+        controls = tk.Frame(bar, bg=COLORS["chrome"])
+        controls.pack(side="right", fill="y")
+        self._window_control(controls, "—", self._minimize_window, "#1B3548")
+        self.maximize_button = self._window_control(controls, "□", self._toggle_maximize, "#1B3548")
+        self._window_control(controls, "×", self.on_close, "#963449", close=True)
+        session = tk.Frame(bar, bg=COLORS["panel2"], padx=9, pady=4)
+        session.pack(side="right", padx=(0, 17), pady=10)
+        tk.Label(session, text="●", bg=COLORS["panel2"], fg=COLORS["green"],
+                 font=(FONT, 7)).pack(side="left")
+        tk.Label(session, text="LOCAL SESSION", bg=COLORS["panel2"], fg=COLORS["muted"],
+                 font=(FONT, 7, "bold")).pack(side="left", padx=(5, 0))
+
+        for widget in (bar, left):
+            widget.bind("<ButtonPress-1>", self._begin_window_drag)
+            widget.bind("<B1-Motion>", self._move_window)
+            widget.bind("<Double-Button-1>", lambda _e: self._toggle_maximize())
+
+    def _window_control(self, parent, label, command, hover, close=False):
+        button = tk.Button(
+            parent, text=label, command=command,
+            bg=COLORS["chrome"], fg=COLORS["red"] if close else COLORS["muted"],
+            activebackground=hover, activeforeground=COLORS["text"],
+            relief="flat", bd=0, width=5, cursor="hand2",
+            font=(FONT, 13 if label != "×" else 16))
+        button.pack(side="left", fill="y")
+        button.bind("<Enter>", lambda _e: button.configure(bg=hover, fg=COLORS["text"]))
+        button.bind("<Leave>", lambda _e: button.configure(
+            bg=COLORS["chrome"], fg=COLORS["red"] if close else COLORS["muted"]))
+        return button
+
+    def _begin_window_drag(self, event):
+        if self._window_maximized:
+            self._window_drag_offset = None
+            return
+        self._window_drag_offset = (event.x_root - self.root.winfo_x(),
+                                    event.y_root - self.root.winfo_y())
+
+    def _move_window(self, event):
+        if not self._window_drag_offset or self._window_maximized:
+            return
+        x = event.x_root - self._window_drag_offset[0]
+        y = event.y_root - self._window_drag_offset[1]
+        self.root.geometry(f"+{x}+{y}")
+
+    def _minimize_window(self):
+        try:
+            self.root.iconify()
+        except tk.TclError:
+            self.root.withdraw()
+
+    def _toggle_maximize(self):
+        if not self._window_maximized:
+            self._restore_geometry = self.root.geometry()
+            left = top = 0
+            width, height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            if os.name == "nt":
+                try:
+                    import ctypes
+                    class RECT(ctypes.Structure):
+                        _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                                    ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+                    rect = RECT()
+                    if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+                        left, top = rect.left, rect.top
+                        width, height = rect.right - rect.left, rect.bottom - rect.top
+                except Exception:
+                    pass
+            self.root.geometry(f"{width}x{height}+{left}+{top}")
+            self._window_maximized = True
+            if self.maximize_button:
+                self.maximize_button.configure(text="❐")
+        else:
+            self.root.geometry(self._restore_geometry)
+            self._window_maximized = False
+            if self.maximize_button:
+                self.maximize_button.configure(text="□")
+
+    def _begin_window_resize(self, event):
+        if self._window_maximized:
+            return
+        border = 7
+        x = event.x_root - self.root.winfo_rootx()
+        y = event.y_root - self.root.winfo_rooty()
+        width, height = self.root.winfo_width(), self.root.winfo_height()
+        edges = ""
+        if x <= border:
+            edges += "w"
+        elif x >= width - border:
+            edges += "e"
+        if y <= border:
+            edges += "n"
+        elif y >= height - border:
+            edges += "s"
+        if edges:
+            self._resize_state = (edges, event.x_root, event.y_root,
+                                  self.root.winfo_x(), self.root.winfo_y(), width, height)
+
+    def _perform_window_resize(self, event):
+        if not self._resize_state:
+            return
+        edges, sx, sy, sl, st, sw, sh = self._resize_state
+        dx, dy = event.x_root - sx, event.y_root - sy
+        left, top, width, height = sl, st, sw, sh
+        if "e" in edges:
+            width = max(1180, sw + dx)
+        if "s" in edges:
+            height = max(760, sh + dy)
+        if "w" in edges:
+            width = max(1180, sw - dx)
+            left = sl + sw - width
+        if "n" in edges:
+            height = max(760, sh - dy)
+            top = st + sh - height
+        self.root.geometry(f"{width}x{height}+{left}+{top}")
+
+    def _end_window_resize(self, _event=None):
+        self._resize_state = None
+
+    def _apply_windows_taskbar_style(self):
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BLOO54.ABYSSCLIENT")
+            hwnd = self.root.winfo_id()
+            user32 = ctypes.windll.user32
+            style = user32.GetWindowLongW(hwnd, -20)
+            user32.SetWindowLongW(hwnd, -20, (style | 0x00040000) & ~0x00000080)
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)
+        except Exception:
+            pass
+
+    def _on_root_map(self, _event=None):
+        self.root.after(120, self._apply_windows_taskbar_style)
 
     def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
         if primary:
@@ -620,11 +879,11 @@ class AbyssClient:
 
     def _selected_managed(self):
         if not self.selected_mod_id:
-            messagebox.showinfo("Select a mod", "Choose a mod from the list first.", parent=self.root)
+            self.dialogs.showinfo("Select a mod", "Choose a mod from the list first.", parent=self.root)
             return None
         mod = next((m for m in self.manager.mods if m.get("id") == self.selected_mod_id), None)
         if not mod:
-            messagebox.showinfo("External mod", "This mod is already in the game folder, but ABYSS did not install it. To avoid deleting files it doesn't own, ABYSS leaves external mods alone.", parent=self.root)
+            self.dialogs.showinfo("External mod", "This mod is already in the game folder, but ABYSS did not install it. To avoid deleting files it doesn't own, ABYSS leaves external mods alone.", parent=self.root)
             return None
         return mod
 
@@ -634,7 +893,7 @@ class AbyssClient:
             if (mod.get("metadata") or {}).get("update_url")
         ]
         if not candidates:
-            messagebox.showinfo(
+            self.dialogs.showinfo(
                 "No mod update sources",
                 "None of your installed mods provides an abyss-mod.json GitHub update source yet. "
                 "Mods without publisher version information cannot be checked automatically.",
@@ -655,7 +914,7 @@ class AbyssClient:
     def _finish_mod_update_check(self, results: list[dict], error: str | None):
         self._set_status("Ready")
         if error:
-            messagebox.showerror("Mod update check failed", error, parent=self.root)
+            self.dialogs.showerror("Mod update check failed", error, parent=self.root)
             return
         updates = [item for item in results if item.get("available")]
         failures = [item for item in results if item.get("error")]
@@ -669,10 +928,10 @@ class AbyssClient:
         for item in failures:
             lines.append(f"{item['name']}: couldn't check ({item['error']})")
         if not updates and not failures:
-            messagebox.showinfo("Mods are up to date", "No newer releases were found for mods with update metadata.", parent=self.root)
+            self.dialogs.showinfo("Mods are up to date", "No newer releases were found for mods with update metadata.", parent=self.root)
             return
         if not updates and failures:
-            messagebox.showwarning("Mod update check", "\n".join(lines), parent=self.root)
+            self.dialogs.showwarning("Mod update check", "\n".join(lines), parent=self.root)
             return
         message = "New mod releases are available:\n\n" + "\n".join(lines)
         urls = [item.get("url") for item in updates if item.get("url")]
@@ -680,11 +939,11 @@ class AbyssClient:
             message += "\n\nSome mods could not be checked:\n" + "\n".join(
                 f"{item['name']}: {item['error']}" for item in failures
             )
-        if urls and messagebox.askyesno("Mod updates available", message + "\n\nOpen the first release page?", parent=self.root):
+        if urls and self.dialogs.askyesno("Mod updates available", message + "\n\nOpen the first release page?", parent=self.root):
             webbrowser.open(urls[0])
 
     def install_mod_dialog(self):
-        choice = messagebox.askyesnocancel(
+        choice = self.dialogs.askyesnocancel(
             "Install a mod",
             "Choose how to add a mod:\n\nYes  — select a ZIP / 7Z / RAR archive\nNo   — select an extracted mod folder\nCancel — go back",
             parent=self.root,
@@ -709,16 +968,16 @@ class AbyssClient:
             self._log(f"Imported {record['name']} ({state}).")
             self._populate_mods()
             if record.get("type") in ("UE4SS", "Mixed") and not self.manager.ue4ss_installed():
-                messagebox.showinfo(
+                self.dialogs.showinfo(
                     "UE4SS dependency needed",
                     f"{record['name']} was added to your library but left disabled.\n\nInstall the Subnautica 2 UE4SS package in Dependencies, then enable this mod.",
                     parent=self.root,
                 )
             else:
-                messagebox.showinfo("Mod imported", f"{record['name']} was {state}.", parent=self.root)
+                self.dialogs.showinfo("Mod imported", f"{record['name']} was {state}.", parent=self.root)
         except Exception as exc:
             self._log(f"Import failed: {exc}")
-            messagebox.showerror("Couldn't install mod", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't install mod", str(exc), parent=self.root)
         finally:
             self._set_status("Ready")
 
@@ -731,33 +990,33 @@ class AbyssClient:
             self._log(f"Enabled {mod['name']}.")
             self._populate_mods()
         except Exception as exc:
-            messagebox.showerror("Couldn't enable mod", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't enable mod", str(exc), parent=self.root)
 
     def disable_selected(self):
         mod = self._selected_managed()
         if not mod:
             return
-        if not messagebox.askyesno("Disable mod", f"Disable {mod['name']}?", parent=self.root):
+        if not self.dialogs.askyesno("Disable mod", f"Disable {mod['name']}?", parent=self.root):
             return
         try:
             self.manager.set_mod_enabled(mod["id"], False)
             self._log(f"Disabled {mod['name']}.")
         except Exception as exc:
-            messagebox.showwarning("Mod disabled with a warning", str(exc), parent=self.root)
+            self.dialogs.showwarning("Mod disabled with a warning", str(exc), parent=self.root)
         self._populate_mods()
 
     def remove_selected(self):
         mod = self._selected_managed()
         if not mod:
             return
-        if not messagebox.askyesno("Uninstall mod", f"Remove {mod['name']} from ABYSS and remove its managed game files?\n\nYour original game files and saves are not touched.", parent=self.root):
+        if not self.dialogs.askyesno("Uninstall mod", f"Remove {mod['name']} from ABYSS and remove its managed game files?\n\nYour original game files and saves are not touched.", parent=self.root):
             return
         try:
             self.manager.remove_mod(mod["id"])
             self._log(f"Uninstalled {mod['name']}.")
             self._populate_mods()
         except Exception as exc:
-            messagebox.showerror("Couldn't uninstall mod", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't uninstall mod", str(exc), parent=self.root)
 
     def refresh_mods(self):
         self._populate_mods()
@@ -816,7 +1075,7 @@ class AbyssClient:
 
     def install_ue4ss_dialog(self):
         if not self.manager.game:
-            messagebox.showwarning("Game folder required", "Set the Subnautica 2 game folder in Diagnostics first.", parent=self.root)
+            self.dialogs.showwarning("Game folder required", "Set the Subnautica 2 game folder in Diagnostics first.", parent=self.root)
             return
         archive = filedialog.askopenfilename(
             parent=self.root,
@@ -831,16 +1090,16 @@ class AbyssClient:
             count = self.manager.import_ue4ss_dependency(archive)
             action = "Updated" if was_installed else "Installed"
             self._log(f"{action} Subnautica 2 UE4SS ({count} files).")
-            messagebox.showinfo("UE4SS package complete", f"Subnautica 2 UE4SS was {action.lower()}.\n\n{count} files copied. Original-game backups were preserved and verified.", parent=self.root)
+            self.dialogs.showinfo("UE4SS package complete", f"Subnautica 2 UE4SS was {action.lower()}.\n\n{count} files copied. Original-game backups were preserved and verified.", parent=self.root)
             self.show_page("dependencies")
         except Exception as exc:
             self._log(f"UE4SS install failed: {exc}")
-            messagebox.showerror("Couldn't install UE4SS", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't install UE4SS", str(exc), parent=self.root)
         finally:
             self._set_status("Ready")
 
     def uninstall_ue4ss(self):
-        if not messagebox.askyesno("Uninstall UE4SS", "Remove the UE4SS files ABYSS installed and restore any files it backed up?\n\nUE4SS script mods must be disabled first.", parent=self.root):
+        if not self.dialogs.askyesno("Uninstall UE4SS", "Remove the UE4SS files ABYSS installed and restore any files it backed up?\n\nUE4SS script mods must be disabled first.", parent=self.root):
             return
         try:
             restored, warnings = self.manager.uninstall_ue4ss()
@@ -848,17 +1107,17 @@ class AbyssClient:
             message = f"UE4SS was uninstalled. {restored} original files restored."
             if warnings:
                 message += "\n\nSome files were left untouched for safety:\n" + "\n".join(warnings)
-            messagebox.showinfo("UE4SS removed", message, parent=self.root)
+            self.dialogs.showinfo("UE4SS removed", message, parent=self.root)
             self.show_page("dependencies")
         except Exception as exc:
-            messagebox.showerror("Couldn't uninstall UE4SS", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't uninstall UE4SS", str(exc), parent=self.root)
 
     def install_7zip_winget(self):
         winget = shutil_which("winget")
         if not winget:
-            messagebox.showwarning("winget not found", "Install 7-Zip from the official website instead.", parent=self.root)
+            self.dialogs.showwarning("winget not found", "Install 7-Zip from the official website instead.", parent=self.root)
             return
-        if not messagebox.askyesno("Install 7-Zip", "This will run the Windows Package Manager to install 7-Zip. Continue?", parent=self.root):
+        if not self.dialogs.askyesno("Install 7-Zip", "This will run the Windows Package Manager to install 7-Zip. Continue?", parent=self.root):
             return
         try:
             self._set_status("Installing 7-Zip with Windows Package Manager…")
@@ -867,10 +1126,10 @@ class AbyssClient:
             if result.returncode not in (0, 3010):
                 raise AbyssError((result.stderr or result.stdout or "winget returned an error")[-1500:])
             self._log("7-Zip installation completed.")
-            messagebox.showinfo("7-Zip", "7-Zip installation completed. Restart ABYSS CLIENT if it doesn't show as installed yet.", parent=self.root)
+            self.dialogs.showinfo("7-Zip", "7-Zip installation completed. Restart ABYSS CLIENT if it doesn't show as installed yet.", parent=self.root)
             self.show_page("dependencies")
         except Exception as exc:
-            messagebox.showerror("Couldn't install 7-Zip", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't install 7-Zip", str(exc), parent=self.root)
         finally:
             self._set_status("Ready")
 
@@ -952,7 +1211,7 @@ class AbyssClient:
 
     def configure_update_repo(self):
         current = str(self.manager.settings.get("github_repo", ""))
-        value = simpledialog.askstring(
+        value = self.dialogs.askstring(
             "GitHub update settings",
             "Enter your public GitHub repository as username/repository.\n\n"
             "Example: yourname/ABYSS-Client\n"
@@ -967,7 +1226,7 @@ class AbyssClient:
             self.manager.settings["github_repo"] = repo
             self.manager.save()
             self._log(f"GitHub update source saved: {repo}")
-            messagebox.showinfo(
+            self.dialogs.showinfo(
                 "GitHub updates configured",
                 f"ABYSS will check stable releases from:\n{repo}\n\n"
                 "The repository needs a published release containing ABYSS.exe and a SHA-256 checksum (GitHub asset digest or SHA256SUMS.txt).",
@@ -975,10 +1234,10 @@ class AbyssClient:
             )
             return True
         except UpdateError as exc:
-            messagebox.showerror("Invalid GitHub repository", str(exc), parent=self.root)
+            self.dialogs.showerror("Invalid GitHub repository", str(exc), parent=self.root)
             return False
         except Exception as exc:
-            messagebox.showerror("Couldn't save update settings", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't save update settings", str(exc), parent=self.root)
             return False
 
     def check_for_updates(self):
@@ -1013,13 +1272,13 @@ class AbyssClient:
         self._set_status("Ready")
         if error:
             self._log(f"Update check failed: {error}")
-            messagebox.showerror("Couldn't check for updates", error, parent=self.root)
+            self.dialogs.showerror("Couldn't check for updates", error, parent=self.root)
             return
         if not release:
             return
         if not newer:
             self._log(f"ABYSS CLIENT {APP_VERSION} is up to date.")
-            messagebox.showinfo(
+            self.dialogs.showinfo(
                 "You're up to date",
                 f"You're running ABYSS CLIENT {APP_VERSION}.\n"
                 f"The latest stable release is {release.tag}.",
@@ -1035,12 +1294,12 @@ class AbyssClient:
         if notes:
             message += f"\nRelease notes:\n{notes}\n"
         message += "\nDownload, verify, and install this update now? ABYSS will close and restart."
-        if not messagebox.askyesno("ABYSS update available", message, parent=self.root):
+        if not self.dialogs.askyesno("ABYSS update available", message, parent=self.root):
             webbrowser.open(release.release_url)
             return
 
         if not getattr(sys, "frozen", False):
-            messagebox.showinfo(
+            self.dialogs.showinfo(
                 "Packaged app required",
                 "The GitHub release is available, but one-click replacement only works from the built ABYSS.exe.\n\n"
                 "I'll open the release page so you can review it.",
@@ -1066,7 +1325,7 @@ class AbyssClient:
             self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
         self._set_status("Ready")
         self._log(f"Update download failed: {error}")
-        messagebox.showerror("Update couldn't be installed", error, parent=self.root)
+        self.dialogs.showerror("Update couldn't be installed", error, parent=self.root)
 
     def _install_downloaded_update(self, downloaded: Path, release):
         try:
@@ -1078,7 +1337,7 @@ class AbyssClient:
             if self.update_button:
                 self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
             self._set_status("Ready")
-            messagebox.showerror("Couldn't start the installer", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't start the installer", str(exc), parent=self.root)
 
     def choose_game_folder(self):
         folder = filedialog.askdirectory(parent=self.root, title="Select your Subnautica 2 installation folder")
@@ -1093,49 +1352,49 @@ class AbyssClient:
             else:
                 self.show_page("dashboard")
         except Exception as exc:
-            messagebox.showerror("Game folder not recognized", str(exc), parent=self.root)
+            self.dialogs.showerror("Game folder not recognized", str(exc), parent=self.root)
 
     def auto_detect_game(self):
         game = self.manager.discover_game()
         if game:
             self._update_game_indicator()
             self._log(f"Auto-detected Subnautica 2: {game.root}")
-            messagebox.showinfo("Game found", f"Subnautica 2 was found at:\n{game.root}", parent=self.root)
+            self.dialogs.showinfo("Game found", f"Subnautica 2 was found at:\n{game.root}", parent=self.root)
         else:
-            messagebox.showwarning("Game not found", "I couldn't auto-detect Subnautica 2. Use Browse to select its install folder.", parent=self.root)
+            self.dialogs.showwarning("Game not found", "I couldn't auto-detect Subnautica 2. Use Browse to select its install folder.", parent=self.root)
         self.show_page("diagnostics")
 
     def launch(self):
         if not self.manager.game:
-            messagebox.showwarning("Game folder required", "Set your Subnautica 2 folder first.", parent=self.root)
+            self.dialogs.showwarning("Game folder required", "Set your Subnautica 2 folder first.", parent=self.root)
             self.show_page("diagnostics")
             return
         try:
             launch_game(self.manager.game)
             self._log("Launching Subnautica 2 through Steam.")
         except Exception as exc:
-            messagebox.showerror("Couldn't launch game", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't launch game", str(exc), parent=self.root)
 
     def open_game_folder(self):
         if not self.manager.game:
-            messagebox.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
+            self.dialogs.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
             return
         try:
             open_folder(self.manager.game.root)
         except Exception as exc:
-            messagebox.showerror("Couldn't open folder", str(exc), parent=self.root)
+            self.dialogs.showerror("Couldn't open folder", str(exc), parent=self.root)
 
     def open_ue4ss_folder(self):
         if not self.manager.game:
-            messagebox.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
+            self.dialogs.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
             return
         open_folder(self.manager.game.ue4ss_mods_dir)
 
     def remove_all_managed(self):
         if not self.manager.mods and not self.manager.dependencies.get("ue4ss"):
-            messagebox.showinfo("Nothing to remove", "ABYSS has no managed mods or UE4SS files installed.", parent=self.root)
+            self.dialogs.showinfo("Nothing to remove", "ABYSS has no managed mods or UE4SS files installed.", parent=self.root)
             return
-        confirmed = messagebox.askyesno(
+        confirmed = self.dialogs.askyesno(
             "Remove ABYSS-managed files",
             "This removes every mod installed through ABYSS and uninstalls the UE4SS package installed by ABYSS, restoring files it backed up.\n\n"
             "It does NOT remove mods installed by other tools, and it does not touch your saves or original game files.\n\nContinue?",
@@ -1150,10 +1409,10 @@ class AbyssClient:
             message = f"Removed {mod_count} managed mods. Restored {restored} original dependency files."
             if warnings:
                 message += "\n\nWarnings:\n" + "\n".join(warnings)
-            messagebox.showinfo("Managed files removed", message, parent=self.root)
+            self.dialogs.showinfo("Managed files removed", message, parent=self.root)
         except Exception as exc:
             self._log(f"Managed cleanup stopped: {exc}")
-            messagebox.showwarning("Cleanup stopped for safety", str(exc), parent=self.root)
+            self.dialogs.showwarning("Cleanup stopped for safety", str(exc), parent=self.root)
             self.show_page("diagnostics")
 
     def on_close(self):
