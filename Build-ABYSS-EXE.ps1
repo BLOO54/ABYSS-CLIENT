@@ -11,6 +11,7 @@ $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
 $BrandScriptPath = Join-Path $ProjectRoot 'build_brand_assets.py'
 $IconVerifierPath = Join-Path $ProjectRoot 'verify_exe_icon.py'
+$PackageVerifierPath = Join-Path $ProjectRoot 'verify_exe_package.py'
 $IconEmbedderPath = Join-Path $ProjectRoot 'embed_exe_icon.py'
 $BrandRoot = Join-Path $BuildRoot 'brand'
 $IconPath = Join-Path $BrandRoot 'abyss_icon.ico'
@@ -144,20 +145,24 @@ try {
     & $VenvPython $IconEmbedderPath --exe $ExePath --icon $IconPath
     if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
 
-    Write-Host '[5/6] Running the frozen EXE startup test...' -ForegroundColor Cyan
+    Write-Host '[5/7] Verifying the complete one-file Python/Tk package...' -ForegroundColor Cyan
+    & $VenvPython $PackageVerifierPath --exe $ExePath
+    if ($LASTEXITCODE -ne 0) { throw 'The ABYSS EXE is missing required runtime or application files.' }
+
+    Write-Host '[6/7] Running the frozen EXE startup test...' -ForegroundColor Cyan
     & $ExePath --abyss-runtime-smoke-test
     if ($LASTEXITCODE -ne 0) {
         throw "The packaged ABYSS runtime failed its startup test (exit code $LASTEXITCODE). No release should be made."
     }
 
-    Write-Host 'Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
+    Write-Host '[7/7] Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
     & $VenvPython $IconVerifierPath --exe $ExePath --icon $IconPath
     if ($LASTEXITCODE -ne 0) {
         throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
     }
 
     $ExeSizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
-    Write-Host '[6/6] Build, startup, and icon verification complete.' -ForegroundColor Green
+    Write-Host 'Build, runtime package, startup, and icon verification complete.' -ForegroundColor Green
     Write-Host ''
     Write-Host "EXE created: $ExePath" -ForegroundColor Green
     Write-Host "File size:   $ExeSizeMB MB"
