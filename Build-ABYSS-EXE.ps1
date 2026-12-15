@@ -11,6 +11,7 @@ $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
 $BrandScriptPath = Join-Path $ProjectRoot 'build_brand_assets.py'
 $IconVerifierPath = Join-Path $ProjectRoot 'verify_exe_icon.py'
+$IconEmbedderPath = Join-Path $ProjectRoot 'embed_exe_icon.py'
 $BrandRoot = Join-Path $BuildRoot 'brand'
 $IconPath = Join-Path $BrandRoot 'abyss_icon.ico'
 $RuntimeIconPath = Join-Path $BrandRoot 'abyss_runtime_icon.png'
@@ -139,20 +140,24 @@ try {
         throw 'The build command finished, but dist\ABYSS.exe was not created.'
     }
 
-    Write-Host '[4/5] Running the frozen EXE startup test...' -ForegroundColor Cyan
+    Write-Host '[4/6] Embedding the ABYSS artwork as the EXE main icon...' -ForegroundColor Cyan
+    & $VenvPython $IconEmbedderPath --exe $ExePath --icon $IconPath
+    if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
+
+    Write-Host '[5/6] Running the frozen EXE startup test...' -ForegroundColor Cyan
     & $ExePath --abyss-runtime-smoke-test
     if ($LASTEXITCODE -ne 0) {
         throw "The packaged ABYSS runtime failed its startup test (exit code $LASTEXITCODE). No release should be made."
     }
 
     Write-Host 'Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
-    & $VenvPython $IconVerifierPath --exe $ExePath
+    & $VenvPython $IconVerifierPath --exe $ExePath --icon $IconPath
     if ($LASTEXITCODE -ne 0) {
         throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
     }
 
     $ExeSizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
-    Write-Host '[5/5] Build and startup verification complete.' -ForegroundColor Green
+    Write-Host '[6/6] Build, startup, and icon verification complete.' -ForegroundColor Green
     Write-Host ''
     Write-Host "EXE created: $ExePath" -ForegroundColor Green
     Write-Host "File size:   $ExeSizeMB MB"
