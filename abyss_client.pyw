@@ -906,7 +906,7 @@ class AbyssClient:
             pady=14,
             font=(FONT, 11, "bold"),
             width=196,
-            height=52,
+            height=68,
         ).pack(side="left")
         folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
         folder_action = self.open_game_folder if has_game_folder else self.choose_game_folder
@@ -919,7 +919,7 @@ class AbyssClient:
             pady=14,
             font=(FONT, 11, "bold"),
             width=214,
-            height=52,
+            height=68,
         ).pack(side="left", padx=(8, 0))
 
         if self.hero_image:
