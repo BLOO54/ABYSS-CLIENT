@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.4.1"
+        default: "1.5.0"
         type: string
   push:
     branches:
@@ -24,6 +24,7 @@ on:
       - "abyss_*.png"
       - "abyss_*.ico"
       - "Build-ABYSS-EXE.ps1"
+      - "build_brand_assets.py"
       - "tests/**"
 
 permissions:
@@ -73,7 +74,7 @@ jobs:
       - name: Compile app and run tests
         shell: pwsh
         run: |
-          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py
+          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py
           if ($LASTEXITCODE -ne 0) { throw 'Python compile check failed.' }
           python -m unittest discover -s tests -v
 
@@ -81,12 +82,11 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip pyinstaller pillow
-          New-Item -ItemType Directory -Path 'build\icons' -Force | Out-Null
-          python -c "from PIL import Image; Image.open('abyss_icon.png').convert('RGBA').save('build/icons/abyss_icon.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath 'build\icons\abyss_icon.ico' -PathType Leaf)) { throw 'Could not generate the Windows icon from abyss_icon.png.' }
-          $icon = (Resolve-Path -LiteralPath 'build\icons\abyss_icon.ico').Path
-          $logo = (Resolve-Path -LiteralPath '.\abyss_logo.png').Path
-          $hero = (Resolve-Path -LiteralPath '.\abyss_hero.png').Path
+          New-Item -ItemType Directory -Path 'build\brand' -Force | Out-Null
+          python build_brand_assets.py --output-dir 'build/brand'
+          if ($LASTEXITCODE -ne 0) { throw 'ABYSS brand asset generation failed.' }
+          $icon = (Resolve-Path -LiteralPath 'build\brand\abyss_icon.ico').Path
+          $runtimeIcon = (Resolve-Path -LiteralPath 'build\brand\abyss_runtime_icon.png').Path
           $entry = (Resolve-Path -LiteralPath '.\abyss_client.pyw').Path
           python -m PyInstaller `
             --noconfirm `
@@ -96,8 +96,7 @@ jobs:
             --name ABYSS `
             --icon $icon `
             --add-data "$icon;." `
-            --add-data "$logo;." `
-            --add-data "$hero;." `
+            --add-data "$runtimeIcon;." `
             --distpath dist `
             --workpath build/work `
             --specpath build/spec `
@@ -106,7 +105,6 @@ jobs:
           if (-not (Test-Path -LiteralPath 'dist\ABYSS.exe' -PathType Leaf)) {
             throw 'Build completed without producing dist\ABYSS.exe.'
           }
-
       - name: Generate SHA-256 checksum
         shell: pwsh
         run: |

@@ -9,10 +9,10 @@ $BuildRoot = Join-Path $env:TEMP ("ABYSS-Build-" + [guid]::NewGuid().ToString('N
 $VenvRoot = Join-Path $BuildRoot 'venv'
 $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
-$SourceIconPath = Join-Path $ProjectRoot 'abyss_icon.png'
-$IconPath = Join-Path $BuildRoot 'abyss_icon.ico'
-$LogoPath = Join-Path $ProjectRoot 'abyss_logo.png'
-$HeroPath = Join-Path $ProjectRoot 'abyss_hero.png'
+$BrandScriptPath = Join-Path $ProjectRoot 'build_brand_assets.py'
+$BrandRoot = Join-Path $BuildRoot 'brand'
+$IconPath = Join-Path $BrandRoot 'abyss_icon.ico'
+$RuntimeIconPath = Join-Path $BrandRoot 'abyss_runtime_icon.png'
 $WorkRoot = Join-Path $BuildRoot 'work'
 $SpecRoot = Join-Path $BuildRoot 'spec'
 $BuildSucceeded = $false
@@ -78,12 +78,13 @@ try {
     }
 
     Write-Host '[3/4] Building ABYSS.exe...' -ForegroundColor Cyan
-    foreach ($Asset in @($SourceIconPath, $LogoPath, $HeroPath)) {
-        if (-not (Test-Path -LiteralPath $Asset -PathType Leaf)) { throw "Required app branding asset is missing: $Asset" }
+    if (-not (Test-Path -LiteralPath $BrandScriptPath -PathType Leaf)) {
+        throw "The ABYSS icon generator is missing: $BrandScriptPath"
     }
-    & $VenvPython -c 'from PIL import Image; import sys; Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2], format="ICO", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])' $SourceIconPath $IconPath
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
-        throw 'Could not generate the Windows icon from abyss_icon.png.'
+    New-Item -ItemType Directory -Path $BrandRoot -Force | Out-Null
+    & $VenvPython $BrandScriptPath --output-dir $BrandRoot
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IconPath -PathType Leaf) -or -not (Test-Path -LiteralPath $RuntimeIconPath -PathType Leaf)) {
+        throw 'The ABYSS brand asset generator failed.'
     }
     New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
     & $VenvPython -m PyInstaller `
@@ -94,8 +95,7 @@ try {
         --name ABYSS `
         --icon $IconPath `
         --add-data "$IconPath;." `
-        --add-data "$LogoPath;." `
-        --add-data "$HeroPath;." `
+        --add-data "$RuntimeIconPath;." `
         --distpath $DistRoot `
         --workpath $WorkRoot `
         --specpath $SpecRoot `
