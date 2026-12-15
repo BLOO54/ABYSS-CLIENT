@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Iterable
+import urllib.error
+import urllib.parse
+import urllib.request
 
 APP_NAME = "ABYSS CLIENT"
 STEAM_APP_ID = "1962700"
@@ -352,6 +355,69 @@ def _copy_into_library(source: Path, destination: Path) -> str:
     return sha256_file(destination)
 
 
+def _normalize_github_update_url(value: str) -> str | None:
+    """Accept only HTTPS GitHub project/release URLs for optional mod update checks."""
+    try:
+        parsed = urllib.parse.urlparse(value.strip())
+    except (AttributeError, ValueError):
+        return None
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if parsed.netloc.lower() == "github.com" and len(parts) >= 2:
+        owner, repo = parts[0], parts[1]
+    elif parsed.netloc.lower() == "api.github.com" and len(parts) >= 4 and parts[0] == "repos":
+        owner, repo = parts[1], parts[2]
+    else:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
+        return None
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    return f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
+
+
+def _read_mod_manifest(root: Path) -> dict:
+    """Read optional ABYSS metadata without trusting arbitrary archive content."""
+    manifest = root / "abyss-mod.json"
+    if not manifest.is_file():
+        return {}
+    if manifest.stat().st_size > 64 * 1024:
+        raise AbyssError("abyss-mod.json is larger than the 64 KB metadata limit.")
+    try:
+        raw = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise AbyssError(f"Couldn't read the mod's abyss-mod.json metadata: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise AbyssError("The mod's abyss-mod.json must contain a JSON object.")
+
+    metadata: dict[str, str] = {}
+    for key, maximum in (
+        ("name", 80), ("version", 40), ("author", 80),
+        ("description", 500), ("game_version", 80), ("homepage", 300),
+    ):
+        value = raw.get(key)
+        if isinstance(value, str):
+            value = value.strip()
+            if value:
+                metadata[key] = value[:maximum]
+    update_url = raw.get("update_url")
+    if isinstance(update_url, str) and update_url.strip():
+        normalized = _normalize_github_update_url(update_url)
+        if normalized:
+            metadata["update_url"] = normalized
+        else:
+            metadata["update_url_error"] = "Update checks only support HTTPS GitHub project URLs."
+    return metadata
+
+
+def _version_tuple(value: str) -> tuple[int, int, int] | None:
+    match = re.search(r"(?i)v?(\d+)\.(\d+)\.(\d+)", str(value or "").strip())
+    if not match:
+        return None
+    return tuple(int(part) for part in match.groups())
+
+
 class AbyssManager:
     def __init__(self, data_dir: Path | None = None):
         self.data_dir = (data_dir or app_data_dir()).expanduser().resolve()
@@ -462,6 +528,7 @@ class AbyssManager:
 
         try:
             payload_root = _strip_single_wrapper(stage)
+            metadata = _read_mod_manifest(payload_root)
             classified: list[tuple[Path, str, str]] = []
             # UE4SS script/DLL mods.
             mod_roots = _find_mod_roots(payload_root)
@@ -521,11 +588,12 @@ class AbyssManager:
             mod_type = "Mixed" if len(types) > 1 else ("UE4SS" if "ue4ss" in types else "PAK")
             record = {
                 "id": mod_id,
-                "name": source.stem if source.is_file() else source.name,
+                "name": metadata.get("name") or (source.stem if source.is_file() else source.name),
                 "source": source.name,
                 "type": mod_type,
                 "enabled": False,
                 "installed_at": datetime.now(timezone.utc).isoformat(),
+                "metadata": metadata,
                 "files": stored_files,
             }
             self.mods.append(record)
@@ -567,6 +635,127 @@ class AbyssManager:
                 except AbyssError:
                     continue
         return owners
+
+    def inspect_mod(self, mod_id: str) -> list[str]:
+        """Return actionable compatibility, conflict, and integrity warnings for a mod."""
+        mod = next((item for item in self.mods if item.get("id") == mod_id), None)
+        if not mod:
+            return ["This mod is external or is not managed by ABYSS."]
+        warnings: list[str] = []
+        metadata = mod.get("metadata") or {}
+        if metadata.get("game_version"):
+            warnings.append(
+                f"Mod metadata lists game version {metadata['game_version']}; verify it matches your installed game."
+            )
+        if metadata.get("update_url_error"):
+            warnings.append(metadata["update_url_error"])
+        if not self.game:
+            warnings.append("Set the Subnautica 2 game folder to check compatibility and destination conflicts.")
+        owners = self._active_destination_owners(skip_id=mod_id) if self.game else {}
+        for item in mod.get("files", []):
+            stored = self.library_dir / mod_id / "files" / str(item.get("store", ""))
+            if not stored.is_file():
+                warnings.append(f"Missing library file: {stored.name}")
+            elif item.get("sha256") and sha256_file(stored) != item.get("sha256"):
+                warnings.append(f"Library integrity check failed: {stored.name}")
+            if not self.game:
+                continue
+            try:
+                destination = self._resolve_mod_dest(item)
+            except (AbyssError, OSError) as exc:
+                warnings.append(str(exc))
+                continue
+            owner = owners.get(str(destination).lower())
+            if owner:
+                warnings.append(f"File conflict: {destination.name} is already supplied by {owner}.")
+            elif mod.get("enabled"):
+                if not destination.is_file():
+                    warnings.append(f"Enabled file is missing: {destination.name}")
+                elif item.get("sha256") and sha256_file(destination) != item.get("sha256"):
+                    warnings.append(f"Enabled file was changed outside ABYSS: {destination.name}")
+            elif destination.exists():
+                warnings.append(f"Destination already exists outside ABYSS: {destination.name}")
+        if any(item.get("target") == "ue4ss" for item in mod.get("files", [])) and not self.ue4ss_installed():
+            warnings.append("This mod requires the Subnautica 2 UE4SS dependency.")
+        return list(dict.fromkeys(warnings))
+
+    def mod_conflicts(self, mod_id: str) -> list[str]:
+        """Return blocking conflicts for filtering and pre-enable warnings."""
+        conflict_terms = (
+            "file conflict:",
+            "destination already exists",
+            "this mod requires the subnautica 2 ue4ss",
+        )
+        return [
+            warning for warning in self.inspect_mod(mod_id)
+            if warning.lower().startswith(conflict_terms)
+        ]
+
+    def check_mod_updates(self) -> list[dict]:
+        """Check opt-in GitHub release metadata supplied by each mod's manifest."""
+        results: list[dict] = []
+        for mod in self.mods:
+            metadata = mod.get("metadata") or {}
+            endpoint = metadata.get("update_url")
+            current = metadata.get("version", "")
+            if not endpoint:
+                continue
+            result = {
+                "id": mod.get("id"),
+                "name": mod.get("name", "Unnamed mod"),
+                "current": current or "Unknown",
+                "latest": "Unknown",
+                "available": False,
+                "url": "",
+                "error": "",
+            }
+            try:
+                request = urllib.request.Request(
+                    endpoint,
+                    headers={
+                        "Accept": "application/vnd.github+json",
+                        "User-Agent": "ABYSS-CLIENT-ModUpdateCheck/1.0",
+                    },
+                )
+                with urllib.request.urlopen(request, timeout=12) as response:
+                    final = urllib.parse.urlparse(response.geturl())
+                    if final.scheme != "https" or final.netloc.lower() != "api.github.com":
+                        raise AbyssError("GitHub redirected the update check to an unexpected host.")
+                    payload = json.loads(response.read(1024 * 1024 + 1).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise AbyssError("GitHub returned invalid release information.")
+                latest = str(payload.get("tag_name") or payload.get("name") or "").strip()
+                latest_url = str(payload.get("html_url") or "")
+                if latest:
+                    result["latest"] = latest
+                if latest_url.startswith("https://github.com/"):
+                    result["url"] = latest_url
+                current_version = _version_tuple(current)
+                latest_version = _version_tuple(latest)
+                result["available"] = bool(
+                    current_version and latest_version and latest_version > current_version
+                )
+                if not latest:
+                    result["error"] = "The GitHub project has no published release tag."
+            except (
+                urllib.error.URLError, TimeoutError, OSError,
+                UnicodeError, json.JSONDecodeError, AbyssError,
+            ) as exc:
+                result["error"] = str(exc)
+            results.append(result)
+        return results
+
+    def ue4ss_state(self) -> str:
+        """Distinguish a complete UE4SS installation from a partial one."""
+        if not self.game:
+            return "Not checked"
+        has_loader = (self.game.win64 / "dwmapi.dll").is_file()
+        has_runtime = (self.game.ue4ss_dir / "UE4SS.dll").is_file()
+        if has_loader and has_runtime:
+            return "Installed"
+        if has_loader or has_runtime:
+            return "Partial install"
+        return "Not installed"
 
     def set_mod_enabled(self, mod_id: str, enabled: bool) -> None:
         mod = next((m for m in self.mods if m.get("id") == mod_id), None)
@@ -654,78 +843,136 @@ class AbyssManager:
         archive = Path(archive).expanduser().resolve()
         if not archive.is_file() or archive.suffix.lower() not in (".zip", ".7z", ".rar"):
             raise AbyssError("Select the downloaded UE4SS package archive (.zip, .7z, or .rar).")
+
         stage_parent = Path(tempfile.mkdtemp(prefix="abyss-ue4ss-"))
         stage = stage_parent / "payload"
         stage.mkdir()
         try:
             extract_archive(archive, stage)
-            root = stage
-            # Search package tree instead of assuming a fixed wrapper folder.
-            dwmapi = next((p for p in root.rglob("dwmapi.dll") if p.is_file()), None)
-            ue4ss_dirs = [p for p in root.rglob("ue4ss") if p.is_dir() and any(x.name.lower() == "ue4ss.dll" for x in p.rglob("*"))]
+            dwmapi = next((p for p in stage.rglob("dwmapi.dll") if p.is_file()), None)
+            ue4ss_dirs = [
+                p for p in stage.rglob("*")
+                if p.is_dir() and p.name.lower() == "ue4ss"
+                and any(x.name.lower() == "ue4ss.dll" for x in p.rglob("*"))
+            ]
             if not dwmapi or not ue4ss_dirs:
                 raise AbyssError(
                     "This doesn't look like the Subnautica 2 UE4SS package. I need both dwmapi.dll "
                     "and a ue4ss folder containing UE4SS.dll. Make sure you downloaded the SN2-specific package."
                 )
+
             ue4ss_dir = ue4ss_dirs[0]
             items: list[tuple[Path, Path]] = [(dwmapi, self.game.win64 / "dwmapi.dll")]
             for file in _file_list(ue4ss_dir):
-                rel = file.relative_to(ue4ss_dir)
-                items.append((file, self.game.ue4ss_dir / rel))
+                items.append((file, self.game.ue4ss_dir / file.relative_to(ue4ss_dir)))
 
-            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            old_dep = self.dependencies.get("ue4ss") or {}
+            old_records = {
+                str(rec.get("relative", "")).replace("\\", "/").lower(): rec
+                for rec in old_dep.get("files", [])
+                if rec.get("relative")
+            }
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
             backup_root = self.backup_dir / f"UE4SS-{stamp}"
-            records = []
-            # Build all backups before writing anything.
+            rollback_root = stage_parent / "rollback"
+            rollback_items: list[tuple[Path, Path | None]] = []
+            records: list[dict] = []
+            incoming: set[str] = set()
+
+            # Prepare every backup and rollback copy before replacing any live file.
             for source, destination in items:
-                backup_rel = None
-                old_hash = None
-                if destination.exists():
-                    backup_rel_path = destination.relative_to(self.game.win64)
-                    backup_file = backup_root / backup_rel_path
+                if destination.is_symlink():
+                    raise AbyssError(f"Refusing to replace a symbolic link in the game folder: {destination}")
+                relative = destination.relative_to(self.game.win64).as_posix()
+                key = relative.lower()
+                if key in incoming:
+                    raise AbyssError(f"The UE4SS package contains a duplicate destination: {relative}")
+                incoming.add(key)
+                previous = old_records.get(key)
+                backup_path = previous.get("backup") if previous else None
+                original_hash = previous.get("original_hash") if previous else None
+
+                if previous and original_hash:
+                    if not backup_path or not Path(backup_path).is_file():
+                        raise AbyssError(
+                            f"The original backup for {relative} is missing. ABYSS stopped the update "
+                            "so it won't overwrite your original game file without a recovery copy."
+                        )
+                    if sha256_file(Path(backup_path)) != original_hash:
+                        raise AbyssError(
+                            f"The original backup for {relative} failed its integrity check. "
+                            "ABYSS stopped the update to protect your game files."
+                        )
+                elif not previous and destination.exists():
+                    if not destination.is_file():
+                        raise AbyssError(f"Cannot back up a non-file game destination: {destination}")
+                    backup_file = backup_root / Path(*relative.split("/"))
                     backup_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(destination, backup_file)
-                    backup_rel = str(backup_file)
-                    old_hash = sha256_file(destination)
+                    original_hash = sha256_file(destination)
+                    if sha256_file(backup_file) != original_hash:
+                        raise AbyssError(f"Backup verification failed for {relative}.")
+                    backup_path = str(backup_file)
+
+                rollback_file = None
+                if destination.exists():
+                    if not destination.is_file():
+                        raise AbyssError(f"Cannot update a non-file game destination: {destination}")
+                    rollback_file = rollback_root / Path(*relative.split("/"))
+                    rollback_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(destination, rollback_file)
+                    if sha256_file(rollback_file) != sha256_file(destination):
+                        raise AbyssError(f"Temporary recovery copy verification failed for {relative}.")
+                rollback_items.append((destination, rollback_file))
                 records.append({
-                    "relative": str(destination.relative_to(self.game.win64)),
+                    "relative": relative,
                     "source": str(source),
-                    "backup": backup_rel,
-                    "original_hash": old_hash,
+                    "backup": backup_path,
+                    "original_hash": original_hash,
                     "installed_hash": sha256_file(source),
+                    "installed": True,
                 })
 
-            installed: list[Path] = []
+            # Keep records for files managed by the previous package but not present
+            # in this one; uninstall still needs to know how to restore their originals.
+            for key, previous in old_records.items():
+                if key not in incoming:
+                    records.append(dict(previous))
+
             try:
                 for source, destination in items:
                     destination.parent.mkdir(parents=True, exist_ok=True)
-                    temp_dest = destination.with_name(destination.name + ".abyss-tmp")
-                    shutil.copy2(source, temp_dest)
-                    temp_dest.replace(destination)
-                    installed.append(destination)
-            except Exception:
-                for destination in installed:
+                    temp_dest = destination.with_name(destination.name + "." + uuid.uuid4().hex[:8] + ".abyss-tmp")
                     try:
-                        destination.unlink(missing_ok=True)
+                        shutil.copy2(source, temp_dest)
+                        temp_dest.replace(destination)
+                    finally:
+                        temp_dest.unlink(missing_ok=True)
+
+                self.dependencies["ue4ss"] = {
+                    "installed": True,
+                    "installed_at": datetime.now(timezone.utc).isoformat(),
+                    "package": archive.name,
+                    "files": records,
+                    "backup_dir": str(backup_root) if backup_root.exists() else old_dep.get("backup_dir"),
+                }
+                self.save()
+            except Exception:
+                for destination, rollback_file in reversed(rollback_items):
+                    try:
+                        if rollback_file and rollback_file.is_file():
+                            restore_temp = destination.with_name(destination.name + ".abyss-restore-tmp")
+                            shutil.copy2(rollback_file, restore_temp)
+                            restore_temp.replace(destination)
+                        else:
+                            destination.unlink(missing_ok=True)
                     except OSError:
                         pass
-                # Restore backed-up files after a failed install.
-                for rec in records:
-                    if rec["backup"]:
-                        original = self.game.win64 / rec["relative"]
-                        original.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(rec["backup"], original)
+                if old_dep:
+                    self.dependencies["ue4ss"] = old_dep
+                else:
+                    self.dependencies.pop("ue4ss", None)
                 raise
-
-            self.dependencies["ue4ss"] = {
-                "installed": True,
-                "installed_at": datetime.now(timezone.utc).isoformat(),
-                "package": archive.name,
-                "files": records,
-                "backup_dir": str(backup_root) if backup_root.exists() else None,
-            }
-            self.save()
             return len(items)
         finally:
             shutil.rmtree(stage_parent, ignore_errors=True)
@@ -736,11 +983,16 @@ class AbyssManager:
         dep = self.dependencies.get("ue4ss")
         if not dep:
             return 0, []
-        enabled_ue4ss = [m["name"] for m in self.mods if m.get("enabled") and any(f.get("target") == "ue4ss" for f in m.get("files", []))]
+        enabled_ue4ss = [
+            m["name"] for m in self.mods
+            if m.get("enabled") and any(f.get("target") == "ue4ss" for f in m.get("files", []))
+        ]
         if enabled_ue4ss:
             raise AbyssError("Disable or remove these UE4SS mods first: " + ", ".join(enabled_ue4ss))
+
         restored = 0
         warnings: list[str] = []
+        remaining: list[dict] = []
         for rec in dep.get("files", []):
             relative = safe_relative(rec["relative"])
             dest = (self.game.win64 / relative).resolve()
@@ -748,17 +1000,52 @@ class AbyssManager:
                 dest.relative_to(self.game.win64.resolve())
             except ValueError:
                 warnings.append(f"Skipped unsafe path: {relative}")
+                remaining.append(rec)
                 continue
-            if dest.exists() and sha256_file(dest) != rec.get("installed_hash"):
-                warnings.append(f"Left changed file untouched: {dest}")
-                continue
-            if dest.exists():
-                dest.unlink()
-            if rec.get("backup") and Path(rec["backup"]).is_file():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(rec["backup"], dest)
-                restored += 1
-        self.dependencies.pop("ue4ss", None)
+
+            is_installed = rec.get("installed", True)
+            if is_installed and dest.exists():
+                if not dest.is_file() or sha256_file(dest) != rec.get("installed_hash"):
+                    warnings.append(f"Left changed file untouched: {dest}")
+                    remaining.append(rec)
+                    continue
+
+            backup_value = rec.get("backup")
+            backup_file = Path(backup_value).resolve() if backup_value else None
+            if rec.get("original_hash"):
+                if not backup_file or not backup_file.is_file():
+                    warnings.append(f"Original backup is missing; left the managed file untouched: {dest}")
+                    remaining.append(rec)
+                    continue
+                try:
+                    backup_file.relative_to(self.backup_dir.resolve())
+                except ValueError:
+                    warnings.append(f"Skipped backup outside ABYSS's backup folder: {backup_file}")
+                    remaining.append(rec)
+                    continue
+                if sha256_file(backup_file) != rec.get("original_hash"):
+                    warnings.append(f"Original backup failed its integrity check: {backup_file}")
+                    remaining.append(rec)
+                    continue
+
+            try:
+                if is_installed and dest.exists():
+                    dest.unlink()
+                if backup_file:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    restore_temp = dest.with_name(dest.name + ".abyss-restore-tmp")
+                    shutil.copy2(backup_file, restore_temp)
+                    restore_temp.replace(dest)
+                    restored += 1
+            except OSError as exc:
+                warnings.append(f"Couldn't restore {dest}: {exc}")
+                remaining.append(rec)
+
+        if remaining:
+            dep["files"] = remaining
+            self.dependencies["ue4ss"] = dep
+        else:
+            self.dependencies.pop("ue4ss", None)
         self.save()
         return restored, warnings
 
@@ -841,13 +1128,60 @@ class AbyssManager:
             result.append(("Game folder", "Not set", "Choose the folder where Subnautica 2 is installed."))
             result.append(("Game executable", "Unknown", "Set the game folder to check the executable."))
             result.append(("UE4SS", "Not checked", "UE4SS is only needed for script mods."))
-            result.append(("7-Zip", "Not checked", "Optional support for .7z and .rar archives."))
-            return result
-        result.append(("Game folder", "Found", str(self.game.root)))
-        result.append(("Game executable", "Found" if self.game.executable else "Not found", str(self.game.executable or "Expected Subnautica2.exe in Binaries\\Win64")))
-        result.append(("UE4SS", "Installed" if self.ue4ss_installed() else "Not installed", "Required for UE4SS script mods; not required for PAK-only mods."))
-        result.append(("7-Zip", "Installed" if self.seven_zip_installed() else "Optional / missing", "ZIP works without 7-Zip. Install it only for .7z or .rar archives."))
-        result.append(("Managed mods", str(len(self.mods)), f"{sum(1 for m in self.mods if m.get('enabled'))} enabled"))
+            result.append(("7-Zip", "Installed" if self.seven_zip_installed() else "Optional / missing", "ZIP works without 7-Zip."))
+        else:
+            result.append(("Game folder", "Found", str(self.game.root)))
+            result.append((
+                "Game executable",
+                "Found" if self.game.executable else "Not found",
+                str(self.game.executable or "Expected Subnautica2.exe in Binaries\\Win64"),
+            ))
+            ue4ss_state = self.ue4ss_state()
+            ue4ss_details = "UE4SS is only required for script and DLL mods."
+            if ue4ss_state == "Partial install":
+                ue4ss_details = "Only part of the UE4SS runtime is present. Reinstall the Subnautica 2-specific package."
+            result.append(("UE4SS", ue4ss_state, ue4ss_details))
+            result.append((
+                "7-Zip",
+                "Installed" if self.seven_zip_installed() else "Optional / missing",
+                "ZIP works without 7-Zip. Install it only for .7z or .rar archives.",
+            ))
+
+        enabled = sum(1 for mod in self.mods if mod.get("enabled"))
+        result.append(("Managed mods", str(len(self.mods)), f"{enabled} enabled"))
+        integrity_issues = 0
+        conflict_count = 0
+        for mod in self.mods:
+            warnings = self.inspect_mod(mod.get("id", ""))
+            integrity_issues += sum(
+                1 for warning in warnings
+                if "library file" in warning.lower() or "integrity check failed" in warning.lower()
+                or "enabled file is missing" in warning.lower()
+                or "enabled file was changed" in warning.lower()
+            )
+            conflict_count += len(self.mod_conflicts(mod.get("id", "")))
+        result.append((
+            "Mod compatibility",
+            f"{conflict_count} conflict(s)" if conflict_count else "No blocking conflicts",
+            f"{integrity_issues} file integrity issue(s); {len(self.mods) - enabled} disabled mod(s) checked.",
+        ))
+
+        dependency = self.dependencies.get("ue4ss") or {}
+        backup_count = sum(1 for item in dependency.get("files", []) if item.get("backup"))
+        missing_backups = 0
+        for item in dependency.get("files", []):
+            backup = item.get("backup")
+            if backup:
+                backup_path = Path(backup)
+                if not backup_path.is_file() or (
+                    item.get("original_hash") and sha256_file(backup_path) != item.get("original_hash")
+                ):
+                    missing_backups += 1
+        result.append((
+            "Dependency backups",
+            "Ready" if not missing_backups else "Needs attention",
+            f"{backup_count} original file backup(s); {missing_backups} missing or invalid.",
+        ))
         result.append(("Backup folder", "Ready", str(self.backup_dir)))
         return result
 

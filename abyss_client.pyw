@@ -106,6 +106,9 @@ class AbyssClient:
         self.status_var = tk.StringVar(value="Ready")
         self.mods_tree: ttk.Treeview | None = None
         self.diag_tree: ttk.Treeview | None = None
+        self.mod_search_var = tk.StringVar(value="")
+        self.mod_filter_var = tk.StringVar(value="All")
+        self.mod_details_text: tk.Text | None = None
         self.update_button: tk.Button | None = None
 
         self._configure_styles()
@@ -435,14 +438,36 @@ class AbyssClient:
 
     def _render_mods(self):
         body = self.page_host
-        body.grid_rowconfigure(1, weight=1)
         body.grid_columnconfigure(0, weight=1)
+        body.grid_rowconfigure(2, weight=1)
+
         intro = tk.Frame(body, bg=COLORS["bg"])
         intro.grid(row=0, column=0, sticky="ew", pady=(0, 12))
         self._label(intro, "Your installed collection", 14, COLORS["text"], True, bg=COLORS["bg"]).pack(side="left")
         self._button(intro, "+  INSTALL MOD", self.install_mod_dialog, primary=True, padx=16, pady=10).pack(side="right")
+
+        filters = tk.Frame(body, bg=COLORS["bg"])
+        filters.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self._label(filters, "SEARCH", 8, COLORS["muted"], True, bg=COLORS["bg"]).pack(side="left", padx=(0, 8))
+        search = tk.Entry(
+            filters, textvariable=self.mod_search_var, bg=COLORS["input"],
+            fg=COLORS["text"], insertbackground=COLORS["accent"], relief="flat",
+            bd=0, font=(FONT, 9), highlightthickness=1,
+            highlightbackground=COLORS["line"], highlightcolor=COLORS["accent"],
+        )
+        search.pack(side="left", fill="x", expand=True, ipady=9)
+        search.bind("<KeyRelease>", lambda _event: self._populate_mods())
+        self._label(filters, "FILTER", 8, COLORS["muted"], True, bg=COLORS["bg"]).pack(side="left", padx=(14, 7))
+        filter_box = ttk.Combobox(
+            filters, textvariable=self.mod_filter_var, state="readonly",
+            values=("All", "Enabled", "Disabled", "External", "Conflicts", "PAK", "UE4SS"),
+            width=17,
+        )
+        filter_box.pack(side="left")
+        filter_box.bind("<<ComboboxSelected>>", lambda _event: self._populate_mods())
+
         table_card = self._card(body, padx=10, pady=10)
-        table_card.grid(row=1, column=0, sticky="nsew")
+        table_card.grid(row=2, column=0, sticky="nsew")
         table_card.grid_rowconfigure(0, weight=1)
         table_card.grid_columnconfigure(0, weight=1)
         cols = ("name", "type", "status", "source", "files")
@@ -460,37 +485,138 @@ class AbyssClient:
         tree.tag_configure("enabled", foreground=COLORS["green"])
         tree.tag_configure("external", foreground=COLORS["muted"])
         tree.tag_configure("disabled", foreground=COLORS["yellow"])
+        tree.tag_configure("conflict", foreground=COLORS["red"])
         tree.bind("<<TreeviewSelect>>", self.on_mod_select)
-        self._populate_mods()
+
+        detail_card = self._card(body, padx=14, pady=10)
+        detail_card.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        self._label(detail_card, "MOD DETAILS  /  COMPATIBILITY", 8, COLORS["accent"], True).pack(anchor="w")
+        details = tk.Text(
+            detail_card, height=5, bg=COLORS["input"], fg=COLORS["muted"],
+            insertbackground=COLORS["accent"], relief="flat", bd=0,
+            font=(FONT, 8), wrap="word", highlightthickness=1,
+            highlightbackground=COLORS["line"], highlightcolor=COLORS["accent"],
+        )
+        details.pack(fill="x", expand=False, pady=(8, 0))
+        details.insert("1.0", "Select a mod to view its version, author, files, compatibility notes, and conflict checks.")
+        details.configure(state="disabled")
+        self.mod_details_text = details
 
         actions = tk.Frame(body, bg=COLORS["bg"])
-        actions.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        actions.grid(row=4, column=0, sticky="ew", pady=(12, 0))
         self._button(actions, "ENABLE", self.enable_selected, secondary=True).pack(side="left")
         self._button(actions, "DISABLE", self.disable_selected, secondary=True).pack(side="left", padx=7)
         self._button(actions, "UNINSTALL", self.remove_selected, secondary=True).pack(side="left")
+        self._button(actions, "CHECK MOD UPDATES", self.check_mod_updates, secondary=True).pack(side="left", padx=7)
         self._button(actions, "REFRESH", self.refresh_mods, secondary=True).pack(side="right")
-        note = self._label(body, "External mods are detected for visibility. ABYSS only toggles/removes files it installed and recorded.", 8, COLORS["dim"], bg=COLORS["bg"])
-        note.grid(row=3, column=0, sticky="w", pady=(8, 0))
+        note = self._label(body, "External mods are shown for visibility. ABYSS only changes files it installed and recorded.", 8, COLORS["dim"], bg=COLORS["bg"])
+        note.grid(row=5, column=0, sticky="w", pady=(8, 0))
+        self._populate_mods()
 
     def _populate_mods(self):
         if not self.mods_tree:
             return
         tree = self.mods_tree
+        previous_selection = self.selected_mod_id
         for item in tree.get_children():
             tree.delete(item)
-        self.selected_mod_id = None
-        for mod in self.manager.mods:
-            status = "Enabled" if mod.get("enabled") else "Disabled"
-            tag = "enabled" if mod.get("enabled") else "disabled"
-            tree.insert("", "end", iid=mod["id"], values=(mod.get("name", "Unnamed"), mod.get("type", "Unknown"), status, "ABYSS", len(mod.get("files", []))), tags=(tag,))
-        for mod in self.manager.external_mods():
-            tree.insert("", "end", iid=mod["id"], values=(mod["name"], mod["type"], "Detected", "External", mod["file_count"]), tags=("external",))
+
+        query = self.mod_search_var.get().strip().lower()
+        mode = self.mod_filter_var.get()
+        entries = [(mod, False) for mod in self.manager.mods]
+        entries.extend((mod, True) for mod in self.manager.external_mods())
+        visible_ids: set[str] = set()
+
+        for mod, external in entries:
+            mod_id = str(mod.get("id", ""))
+            metadata = mod.get("metadata") or {}
+            mod_type = str(mod.get("type", "Unknown"))
+            enabled = bool(mod.get("enabled"))
+            if mode == "Enabled" and (external or not enabled):
+                continue
+            if mode == "Disabled" and (external or enabled):
+                continue
+            if mode == "External" and not external:
+                continue
+            if mode == "Conflicts" and (external or not self.manager.mod_conflicts(mod_id)):
+                continue
+            if mode == "PAK" and "PAK" not in mod_type.upper():
+                continue
+            if mode == "UE4SS" and "UE4SS" not in mod_type.upper():
+                continue
+
+            search_text = " ".join([
+                str(mod.get("name", "")), mod_type, str(mod.get("source", "")),
+                str(metadata.get("author", "")), str(metadata.get("description", "")),
+                str(metadata.get("version", "")),
+            ]).lower()
+            if query and query not in search_text:
+                continue
+
+            warnings = [] if external else self.manager.mod_conflicts(mod_id)
+            status = "Detected" if external else ("Enabled" if enabled else "Disabled")
+            tag = "external" if external else ("conflict" if warnings else ("enabled" if enabled else "disabled"))
+            tree.insert(
+                "", "end", iid=mod_id,
+                values=(
+                    mod.get("name", "Unnamed"), mod_type, status,
+                    "External" if external else "ABYSS",
+                    mod.get("file_count", len(mod.get("files", []))),
+                ),
+                tags=(tag,),
+            )
+            visible_ids.add(mod_id)
+
+        if previous_selection and previous_selection in visible_ids:
+            tree.selection_set(previous_selection)
+            self.selected_mod_id = previous_selection
+            self._update_mod_details()
+        else:
+            self.selected_mod_id = None
+            self._update_mod_details()
+
+    def _update_mod_details(self):
+        if not self.mod_details_text:
+            return
+        selected = self.selected_mod_id
+        managed = next((mod for mod in self.manager.mods if mod.get("id") == selected), None)
+        external = next((mod for mod in self.manager.external_mods() if mod.get("id") == selected), None)
+        lines: list[str] = []
+        if managed:
+            meta = managed.get("metadata") or {}
+            lines.extend([
+                str(managed.get("name", "Unnamed")),
+                f"Type: {managed.get('type', 'Unknown')}  |  Status: {'Enabled' if managed.get('enabled') else 'Disabled'}",
+                f"Version: {meta.get('version', 'Not provided')}  |  Author: {meta.get('author', 'Not provided')}",
+                f"Files: {len(managed.get('files', []))}  |  Source: {managed.get('source', 'Unknown')}",
+            ])
+            if meta.get("description"):
+                lines.append(meta["description"])
+            if meta.get("game_version"):
+                lines.append(f"Declared game version: {meta['game_version']} (verify against your installed game).")
+            warnings = self.manager.inspect_mod(managed["id"])
+            lines.append("Compatibility: " + ("No blocking issues detected." if not warnings else "Review the notes below."))
+            lines.extend("• " + warning for warning in warnings)
+        elif external:
+            lines.extend([
+                str(external.get("name", "External mod")),
+                f"Type: {external.get('type', 'Unknown')}  |  Status: Detected outside ABYSS",
+                f"Files detected: {external.get('file_count', 0)}",
+                "ABYSS will not enable, disable, update, or remove files it does not own.",
+            ])
+        else:
+            lines.append("Select a mod to view its version, author, files, compatibility notes, and conflict checks.")
+        self.mod_details_text.configure(state="normal")
+        self.mod_details_text.delete("1.0", "end")
+        self.mod_details_text.insert("1.0", "\n".join(lines))
+        self.mod_details_text.configure(state="disabled")
 
     def on_mod_select(self, _event=None):
         if not self.mods_tree:
             return
         selected = self.mods_tree.selection()
         self.selected_mod_id = selected[0] if selected else None
+        self._update_mod_details()
 
     def _selected_managed(self):
         if not self.selected_mod_id:
@@ -501,6 +627,61 @@ class AbyssClient:
             messagebox.showinfo("External mod", "This mod is already in the game folder, but ABYSS did not install it. To avoid deleting files it doesn't own, ABYSS leaves external mods alone.", parent=self.root)
             return None
         return mod
+
+    def check_mod_updates(self):
+        candidates = [
+            mod for mod in self.manager.mods
+            if (mod.get("metadata") or {}).get("update_url")
+        ]
+        if not candidates:
+            messagebox.showinfo(
+                "No mod update sources",
+                "None of your installed mods provides an abyss-mod.json GitHub update source yet. "
+                "Mods without publisher version information cannot be checked automatically.",
+                parent=self.root,
+            )
+            return
+        self._set_status("Checking published mod releases…")
+        self._log("Checking GitHub releases for mods with update metadata.")
+        threading.Thread(target=self._check_mod_updates_worker, daemon=True).start()
+
+    def _check_mod_updates_worker(self):
+        try:
+            results = self.manager.check_mod_updates()
+            self._schedule_ui(lambda: self._finish_mod_update_check(results, None))
+        except Exception as exc:
+            self._schedule_ui(lambda error=str(exc): self._finish_mod_update_check([], error))
+
+    def _finish_mod_update_check(self, results: list[dict], error: str | None):
+        self._set_status("Ready")
+        if error:
+            messagebox.showerror("Mod update check failed", error, parent=self.root)
+            return
+        updates = [item for item in results if item.get("available")]
+        failures = [item for item in results if item.get("error")]
+        lines = []
+        for item in updates:
+            lines.append(f"{item['name']}: {item['current']} → {item['latest']}")
+            self._log(f"Mod update available: {item['name']} {item['latest']}.")
+        for item in results:
+            if not item.get("available") and not item.get("error"):
+                self._log(f"{item['name']} is current ({item['latest']}).")
+        for item in failures:
+            lines.append(f"{item['name']}: couldn't check ({item['error']})")
+        if not updates and not failures:
+            messagebox.showinfo("Mods are up to date", "No newer releases were found for mods with update metadata.", parent=self.root)
+            return
+        if not updates and failures:
+            messagebox.showwarning("Mod update check", "\n".join(lines), parent=self.root)
+            return
+        message = "New mod releases are available:\n\n" + "\n".join(lines)
+        urls = [item.get("url") for item in updates if item.get("url")]
+        if failures:
+            message += "\n\nSome mods could not be checked:\n" + "\n".join(
+                f"{item['name']}: {item['error']}" for item in failures
+            )
+        if urls and messagebox.askyesno("Mod updates available", message + "\n\nOpen the first release page?", parent=self.root):
+            webbrowser.open(urls[0])
 
     def install_mod_dialog(self):
         choice = messagebox.askyesnocancel(
@@ -600,17 +781,19 @@ class AbyssClient:
         head = tk.Frame(ue4ss, bg=COLORS["panel"])
         head.pack(fill="x")
         self._label(head, "01  /  UE4SS FOR SUBNAUTICA 2", 8, COLORS["accent"], True).pack(side="left")
-        installed = self.manager.ue4ss_installed()
-        self._label(ue4ss, "Installed" if installed else "Not installed", 19, COLORS["green"] if installed else COLORS["yellow"], True).pack(anchor="w", pady=(13, 3))
+        ue4ss_state = self.manager.ue4ss_state()
+        installed = ue4ss_state == "Installed"
+        state_color = COLORS["green"] if installed else COLORS["red"] if ue4ss_state == "Partial install" else COLORS["yellow"]
+        self._label(ue4ss, ue4ss_state, 19, state_color, True).pack(anchor="w", pady=(13, 3))
         self._label(ue4ss, "Needed for UE4SS Lua and DLL mods. Not needed for PAK-only mods.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
         self._label(ue4ss, "Use the Subnautica 2-specific UE4SS package from Nexus Mods. The generic GitHub build is not compatible.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
         row = tk.Frame(ue4ss, bg=COLORS["panel"])
         row.pack(fill="x")
         self._button(row, "OPEN DOWNLOAD PAGE  ↗", lambda: webbrowser.open(UE4SS_NEXUS_URL), primary=True, padx=12, pady=10).pack(side="left")
-        self._button(row, "INSTALL DOWNLOADED ZIP", self.install_ue4ss_dialog, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
+        self._button(row, "UPDATE PACKAGE" if installed else "INSTALL DOWNLOADED ZIP", self.install_ue4ss_dialog, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
         if installed:
             self._button(ue4ss, "UNINSTALL UE4SS", self.uninstall_ue4ss, secondary=True, padx=12, pady=8).pack(anchor="w", pady=(12, 0))
-        self._label(ue4ss, "ABYSS backs up any files it replaces and can restore them when you uninstall this dependency.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(13, 0))
+        self._label(ue4ss, "Package updates preserve the original-game backups from the first install. ABYSS verifies those backups before restoring them.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(13, 0))
 
         seven = self._card(body, padx=20, pady=18)
         seven.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
@@ -644,9 +827,11 @@ class AbyssClient:
             return
         try:
             self._set_status("Installing UE4SS and backing up existing files…")
+            was_installed = self.manager.ue4ss_state() == "Installed"
             count = self.manager.import_ue4ss_dependency(archive)
-            self._log(f"Installed Subnautica 2 UE4SS ({count} files).")
-            messagebox.showinfo("UE4SS installed", f"Subnautica 2 UE4SS was installed.\n\n{count} files copied. Any replaced files were backed up by ABYSS.", parent=self.root)
+            action = "Updated" if was_installed else "Installed"
+            self._log(f"{action} Subnautica 2 UE4SS ({count} files).")
+            messagebox.showinfo("UE4SS package complete", f"Subnautica 2 UE4SS was {action.lower()}.\n\n{count} files copied. Original-game backups were preserved and verified.", parent=self.root)
             self.show_page("dependencies")
         except Exception as exc:
             self._log(f"UE4SS install failed: {exc}")
@@ -759,6 +944,10 @@ class AbyssClient:
             tag = "good"
             if status.lower() in ("not set", "not found", "not installed", "optional / missing"):
                 tag = "warn"
+            if status.lower() in ("partial install", "needs attention") or (
+                "conflict(s)" in status.lower() and status.lower() != "0 conflict(s)"
+            ):
+                tag = "bad"
             tree.insert("", "end", values=(name, status, details), tags=(tag,))
 
     def configure_update_repo(self):

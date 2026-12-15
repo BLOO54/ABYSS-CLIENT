@@ -1,19 +1,27 @@
-# ABYSS CLIENT v1.2.0 — Visual Refresh
+# ABYSS CLIENT v1.4.0
 
-This package contains the redesigned ABYSS CLIENT source, updated branding, and a publisher that clones your existing GitHub repository before pushing the v1.2.0 source.
+Underwater-themed Subnautica 2 mod manager for Windows.
 
-## Publish v1.2.0
+## Features
 
-1. Download and **extract** `ABYSS-CLIENT-v1.2.0-PUBLISH-FIXED.zip`.
-2. Open the extracted `ABYSS-CLIENT-v1.2.0-PUBLISH` folder.
-3. Double-click `Launch-Publisher.bat`.
-4. The publisher uses Git for Windows to clone `https://github.com/BLOO54/ABYSS-CLIENT.git`, copy the refreshed source into it, commit, and push `main`.
-5. GitHub Actions then runs the updater tests, builds `ABYSS.exe` with the new icon, generates `SHA256SUMS.txt`, and publishes the v1.2.0 release.
+- Import, enable, disable, and remove UE4SS and PAK mods.
+- Search and filter installed mods, inspect metadata, and check supported GitHub release sources for updates.
+- Detect managed-file conflicts, missing files, altered files, missing dependencies, and invalid backups.
+- Install or update the Subnautica 2-specific UE4SS package while preserving original-game backups from the first install.
+- Install and verify ABYSS CLIENT updates from published GitHub releases.
 
-Git for Windows is required. Install it from https://git-scm.com/download/win if the publisher reports that `git` is not found. On the first push, Git Credential Manager may ask you to sign in to GitHub as `BLOO54`.
+## Build
 
-The script uses a dedicated folder at `%USERPROFILE%\Downloads\ABYSS-CLIENT-v1.2.0-publish-repo`. It does not delete any existing folders or modify your installed ABYSS application. The Spotify mod is not included in this update.
+Run `Build-ABYSS-EXE.ps1` on Windows with Python 3.10+ available. The script creates an isolated build environment, derives the Windows .ico from `abyss_icon.png`, and builds `dist/ABYSS.exe`.
 
-## Manual publisher
+## Optional mod metadata
 
-You can also run `Publish-ABYSS-v1.2.0-FIXED.ps1` from PowerShell in this extracted folder.
+Mods may include an `abyss-mod.json` file at the top level of their archive. See [MOD-METADATA.md](MOD-METADATA.md) for supported fields and the GitHub release update-check format. Mods without metadata remain installable; their update source and version simply cannot be checked automatically.
+
+## Data and backups
+
+ABYSS stores settings, its private mod library, diagnostics, and dependency backups in `%LOCALAPPDATA%\AbyssClient`. The game folder and mod source archives are not modified by update checks. External mods not installed by ABYSS are shown for visibility and are never toggled or removed by ABYSS.
+
+## Releases
+
+Published releases include `ABYSS.exe` and `SHA256SUMS.txt`. Use the in-app **CHECK FOR UPDATES** control to install a newer stable release.

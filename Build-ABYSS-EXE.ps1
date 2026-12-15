@@ -9,7 +9,8 @@ $BuildRoot = Join-Path $env:TEMP ("ABYSS-Build-" + [guid]::NewGuid().ToString('N
 $VenvRoot = Join-Path $BuildRoot 'venv'
 $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
-$IconPath = Join-Path $ProjectRoot 'abyss_icon.ico'
+$SourceIconPath = Join-Path $ProjectRoot 'abyss_icon.png'
+$IconPath = Join-Path $BuildRoot 'abyss_icon.ico'
 $LogoPath = Join-Path $ProjectRoot 'abyss_logo.png'
 $HeroPath = Join-Path $ProjectRoot 'abyss_hero.png'
 $WorkRoot = Join-Path $BuildRoot 'work'
@@ -71,14 +72,18 @@ try {
     }
 
     Write-Host '[2/4] Installing PyInstaller...' -ForegroundColor Cyan
-    & $VenvPython -m pip install --upgrade pip pyinstaller
+    & $VenvPython -m pip install --upgrade pip pyinstaller pillow
     if ($LASTEXITCODE -ne 0) {
         throw 'PyInstaller could not be installed. Check your internet connection, then try again. The full error is in ABYSS-Build.log.'
     }
 
     Write-Host '[3/4] Building ABYSS.exe...' -ForegroundColor Cyan
-    foreach ($Asset in @($IconPath, $LogoPath, $HeroPath)) {
+    foreach ($Asset in @($SourceIconPath, $LogoPath, $HeroPath)) {
         if (-not (Test-Path -LiteralPath $Asset -PathType Leaf)) { throw "Required app branding asset is missing: $Asset" }
+    }
+    & $VenvPython -c 'from PIL import Image; import sys; Image.open(sys.argv[1]).convert("RGBA").save(sys.argv[2], format="ICO", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])' $SourceIconPath $IconPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
+        throw 'Could not generate the Windows icon from abyss_icon.png.'
     }
     New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
     & $VenvPython -m PyInstaller `
