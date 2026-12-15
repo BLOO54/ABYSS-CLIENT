@@ -11,7 +11,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from abyss_ui import RoundedButton
+from abyss_ui import RoundedButton, RoundedPanel
 from abyss_window import apply_windows_borderless_style, begin_windows_window_drag
 
 from abyss_updater import (
@@ -86,8 +86,10 @@ class AbyssDialogService:
         dialog.overrideredirect(True)
         dialog.transient(self.root)
         dialog.configure(bg=c["line_bright"])
-        shell = tk.Frame(dialog, bg=c["panel"],
-                         highlightbackground=c["line_bright"], highlightthickness=1)
+        shell = RoundedPanel(
+            dialog, bg=c["panel"], bordercolor=c["line_bright"],
+            radius=13, padx=0, pady=0,
+        )
         shell.pack(fill="both", expand=True, padx=1, pady=1)
         accent = {"info": c["accent"], "success": c["green"], "warning": c["yellow"],
                   "error": c["red"], "update": c["blue"]}.get(kind, c["accent"])
@@ -396,8 +398,10 @@ class AbyssClient:
             self.nav_buttons[key] = button
 
         tk.Frame(self.sidebar, bg=COLORS["sidebar"]).pack(fill="both", expand=True)
-        game_card = tk.Frame(self.sidebar, bg=COLORS["panel"],
-                             highlightbackground=COLORS["line"], highlightthickness=1)
+        game_card = RoundedPanel(
+            self.sidebar, bg=COLORS["panel"], bordercolor=COLORS["line"],
+            radius=12, padx=0, pady=0,
+        )
         game_card.pack(fill="x", padx=13, pady=(8, 12))
         tk.Label(game_card, text="GAME LINK", bg=COLORS["panel"], fg=COLORS["dim"],
                  font=(FONT, 8, "bold")).pack(anchor="w", padx=14, pady=(13, 6))
@@ -639,13 +643,10 @@ class AbyssClient:
         return tk.Label(parent, text=text, bg=kwargs.pop("bg", COLORS["panel"]), fg=color or COLORS["text"], font=(FONT, size, "bold" if bold else "normal"), **kwargs)
 
     def _card(self, parent, padx=18, pady=16):
-        # Low-contrast outlines and generous internal spacing soften the old boxy panels.
-        frame = tk.Frame(
-            parent, bg=COLORS["panel"], highlightbackground=COLORS["line"],
-            highlightthickness=1, bd=0,
+        return RoundedPanel(
+            parent, bg=COLORS["panel"], bordercolor=COLORS["line"],
+            radius=14, padx=padx, pady=pady,
         )
-        frame.configure(padx=padx, pady=pady)
-        return frame
 
     def _clear_page(self):
         for child in self.page_host.winfo_children():
@@ -703,9 +704,9 @@ class AbyssClient:
         body.grid_rowconfigure(1, weight=1)
 
         # Hero panel: brand-led, clean hierarchy, and a matching deep-sea emblem.
-        hero = tk.Frame(
-            body, bg=COLORS["hero"], highlightbackground=COLORS["hero_line"],
-            highlightthickness=1, height=218,
+        hero = RoundedPanel(
+            body, bg=COLORS["hero"], bordercolor=COLORS["hero_line"],
+            radius=18, height=218,
         )
         hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
         hero.grid_propagate(False)
