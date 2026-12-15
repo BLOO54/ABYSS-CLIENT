@@ -5,15 +5,15 @@ from unittest.mock import patch
 import abyss_window
 from abyss_ui import rounded_rectangle_points
 from abyss_window import (
-    GA_ROOT,
-    HTCAPTION,
+    SWP_NOACTIVATE,
+    SWP_NOZORDER,
+    SWP_NOSIZE,
     WS_CAPTION,
     WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW,
     WS_THICKFRAME,
-    WM_NCLBUTTONDOWN,
     borderless_window_style_values,
-    begin_windows_window_drag,
+    move_windows_window,
 )
 
 
@@ -46,33 +46,34 @@ class BorderlessWindowTests(unittest.TestCase):
         self.assertEqual(new_extended & WS_EX_TOOLWINDOW, 0)
         self.assertTrue(new_extended & 0x00000020)
 
-    def test_native_drag_uses_windows_caption_message(self):
-        calls = []
-
+    def test_windows_drag_uses_direct_positioning_not_system_caption_loop(self):
         class FakeFunction:
-            def __init__(self, callback):
-                self.callback = callback
+            def __init__(self, result):
+                self.result = result
                 self.argtypes = None
                 self.restype = None
+                self.calls = []
 
             def __call__(self, *args):
-                calls.append((self.callback.__name__, args))
-                return self.callback(*args)
+                self.calls.append(args)
+                return self.result
 
         class FakeUser32:
-            GetAncestor = FakeFunction(lambda hwnd, flag: 9001)
-            ReleaseCapture = FakeFunction(lambda: True)
-            SendMessageW = FakeFunction(lambda hwnd, message, hit_test, value: 0)
+            def __init__(self):
+                self.GetAncestor = FakeFunction(9001)
+                self.SetWindowPos = FakeFunction(1)
 
         root = SimpleNamespace(winfo_id=lambda: 123)
+        user32 = FakeUser32()
         with patch.object(abyss_window, "os", SimpleNamespace(name="nt")):
-            self.assertTrue(begin_windows_window_drag(root, FakeUser32))
+            self.assertTrue(move_windows_window(root, 345, 678, user32))
 
-        release_index = next(i for i, call in enumerate(calls) if call[1] == ())
-        send_index = next(i for i, call in enumerate(calls) if call[1] and len(call[1]) == 4)
-        send_call = calls[send_index]
-        self.assertEqual(send_call[1][1:], (WM_NCLBUTTONDOWN, HTCAPTION, 0))
-        self.assertLess(release_index, send_index)
+        self.assertEqual(len(user32.SetWindowPos.calls), 1)
+        hwnd, insert_after, x, y, width, height, flags = user32.SetWindowPos.calls[0]
+        self.assertEqual(getattr(hwnd, "value", hwnd), 9001)
+        self.assertIsNone(insert_after)
+        self.assertEqual((x, y, width, height), (345, 678, 0, 0))
+        self.assertEqual(flags, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 
 
 if __name__ == "__main__":

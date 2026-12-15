@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from abyss_ui import RoundedButton, RoundedPanel
-from abyss_window import apply_windows_borderless_style, begin_windows_window_drag
+from abyss_window import apply_windows_borderless_style, move_windows_window
 
 from abyss_updater import (
     APP_VERSION,
@@ -271,6 +271,7 @@ class AbyssClient:
         self.dialogs = AbyssDialogService(self.root, COLORS, FONT)
         self.update_button: RoundedButton | None = None
         self._window_drag_offset = None
+        self._native_move_failed = False
         self._window_maximized = False
         self._restore_geometry = "1440x920"
         self._resize_state = None
@@ -505,31 +506,42 @@ class AbyssClient:
     def _begin_window_drag(self, event):
         if self._window_maximized:
             self._window_drag_offset = None
-            return "break"
+            return
+
+        # Leave the thin outer edge to the existing resize handler.
         if os.name == "nt":
-            self._window_drag_offset = None
-            try:
-                # Let Windows perform a real non-client caption drag. This avoids
-                # forcing Tk to rebuild the full window geometry for every mouse move.
-                begin_windows_window_drag(self.root)
-            except Exception as exc:
-                self._log(f"Native window dragging failed; using the fallback: {exc}")
-                self._window_drag_offset = (
-                    event.x_root - self.root.winfo_x(),
-                    event.y_root - self.root.winfo_y(),
-                )
-            return "break"
+            border = 7
+            x = event.x_root - self.root.winfo_rootx()
+            y = event.y_root - self.root.winfo_rooty()
+            width, height = self.root.winfo_width(), self.root.winfo_height()
+            if (
+                x <= border or x >= width - border
+                or y <= border or y >= height - border
+            ):
+                self._window_drag_offset = None
+                return
+
+        self._native_move_failed = False
         self._window_drag_offset = (
             event.x_root - self.root.winfo_x(),
             event.y_root - self.root.winfo_y(),
         )
-        return "break"
 
     def _move_window(self, event):
-        if not self._window_drag_offset or self._window_maximized:
+        if not self._window_drag_offset or self._window_maximized or self._resize_state:
             return
         x = event.x_root - self._window_drag_offset[0]
         y = event.y_root - self._window_drag_offset[1]
+        if os.name == "nt" and not self._native_move_failed:
+            try:
+                # Move through SetWindowPos on each motion event. Unlike the
+                # non-client SendMessage drag loop, this does not re-enter Tk's
+                # event handler or hand the click to Windows as a system command.
+                move_windows_window(self.root, x, y)
+                return
+            except Exception as exc:
+                self._native_move_failed = True
+                self._log(f"Windows window positioning failed; using Tk fallback: {exc}")
         self.root.geometry(f"+{x}+{y}")
 
     def _minimize_window(self):
