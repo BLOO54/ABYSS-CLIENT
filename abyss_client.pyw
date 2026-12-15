@@ -279,6 +279,7 @@ class AbyssClient:
         self.selected_mod_id = None
         self.activity: list[str] = []
         self.last_update_status = "Not checked"
+        self.dashboard_update_status_label: tk.Label | None = None
         self.page_body: tk.Frame | None = None
         self.header_title: tk.Label | None = None
         self.header_subtitle: tk.Label | None = None
@@ -801,6 +802,23 @@ class AbyssClient:
             self._render_diagnostics()
 
 
+    def _refresh_dashboard_update_status(self):
+        label = self.dashboard_update_status_label
+        if label is None:
+            return
+        status = self.last_update_status
+        color = (
+            COLORS["green"] if status == "Up to date"
+            else COLORS["yellow"] if status in (
+                "Update available", "Checking...", "Check failed", "Download failed"
+            )
+            else COLORS["muted"]
+        )
+        try:
+            label.configure(text=status, fg=color)
+        except tk.TclError:
+            self.dashboard_update_status_label = None
+
     def _render_dashboard(self):
         body = self.page_host
         body.grid_columnconfigure(0, weight=3)
@@ -926,10 +944,12 @@ class AbyssClient:
                 row, text=label, bg=COLORS["chrome"],
                 fg=COLORS["muted"], font=(FONT, 8),
             ).pack(side="left")
-            tk.Label(
+            value_label = tk.Label(
                 row, text=value, bg=COLORS["chrome"],
                 fg=value_color, font=(FONT, 8, "bold"),
-            ).pack(side="right")
+            )
+            value_label.pack(side="right")
+            return value_label
 
         add_status(
             "Game directory",
@@ -958,7 +978,9 @@ class AbyssClient:
             )
             else COLORS["muted"]
         )
-        add_status("Client updates", self.last_update_status, update_color)
+        self.dashboard_update_status_label = add_status(
+            "Client updates", self.last_update_status, update_color
+        )
 
         mods_card = self._card(body, padx=16, pady=14)
         mods_card.grid(row=1, column=0, sticky="nsew", padx=(0, 7))
@@ -1704,6 +1726,7 @@ class AbyssClient:
             repo = str(self.manager.settings.get("github_repo", "")).strip()
 
         self.last_update_status = "Checking..."
+        self._refresh_dashboard_update_status()
         if self.update_button:
             self.update_button.configure(state="disabled", text="CHECKING…")
         self._set_status("Checking GitHub for ABYSS updates…")
@@ -1749,6 +1772,7 @@ class AbyssClient:
         self._set_status("Ready")
         if error:
             self.last_update_status = "Check failed"
+            self._refresh_dashboard_update_status()
             self._log(f"Update check failed: {error}")
             self.dialogs.showerror(
                 "Couldn't check for updates", error, parent=self.root
@@ -1756,10 +1780,12 @@ class AbyssClient:
             return
         if not release:
             self.last_update_status = "Check failed"
+            self._refresh_dashboard_update_status()
             self._log("Update check returned no release information.")
             return
         if not newer:
             self.last_update_status = "Up to date"
+            self._refresh_dashboard_update_status()
             self._log(f"ABYSS CLIENT {APP_VERSION} is up to date.")
             self.dialogs.showinfo(
                 "You're up to date",
@@ -1770,6 +1796,7 @@ class AbyssClient:
             return
 
         self.last_update_status = "Update available"
+        self._refresh_dashboard_update_status()
         self._log(f"Update available: {release.tag}")
         notes = release.notes.strip()
         if len(notes) > 600:
@@ -1820,6 +1847,7 @@ class AbyssClient:
 
     def _finish_update_download_error(self, error: str):
         self.last_update_status = "Download failed"
+        self._refresh_dashboard_update_status()
         if self.update_button:
             self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
         self._set_status("Ready")
