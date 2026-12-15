@@ -63,6 +63,10 @@ class RoundedPanel(tk.Frame):
         self._surface_color = bg
         self._fixed_width = width
         self._fixed_height = height
+        # Dialogs may have a screen-limited outer size. In that mode, the
+        # canvas must constrain its embedded frame instead of letting the
+        # frame's natural content height extend beyond the visible canvas.
+        self._fit_to_parent = False
         self._last_request: tuple[int, int] | None = None
         requested_width = max(180, int(width or 420))
         requested_height = max(72, int(height or 120))
@@ -108,7 +112,7 @@ class RoundedPanel(tk.Frame):
     def _on_surface_configure(self, event) -> None:
         inner_width = max(1, event.width - 2 * self._inset)
         options = {"width": inner_width}
-        if self._fixed_height is not None:
+        if self._fixed_height is not None or self._fit_to_parent:
             options["height"] = max(1, event.height - 2 * self._inset)
         self._canvas.itemconfigure(self._window, **options)
         self._draw_surface(event.width, event.height)
@@ -118,7 +122,7 @@ class RoundedPanel(tk.Frame):
 
     def _sync_requested_size(self) -> None:
         try:
-            if not self.winfo_exists():
+            if not self.winfo_exists() or self._fit_to_parent:
                 return
             requested_width = (
                 int(self._fixed_width)
@@ -134,6 +138,18 @@ class RoundedPanel(tk.Frame):
             if requested != self._last_request:
                 self._last_request = requested
                 self._canvas.configure(width=requested[0], height=requested[1])
+        except tk.TclError:
+            pass
+
+    def fit_to_parent(self) -> None:
+        """Constrain the embedded content frame to the canvas's allocated size."""
+        self._fit_to_parent = True
+        try:
+            self._canvas.itemconfigure(
+                self._window,
+                width=max(1, self._canvas.winfo_width() - 2 * self._inset),
+                height=max(1, self._canvas.winfo_height() - 2 * self._inset),
+            )
         except tk.TclError:
             pass
 
