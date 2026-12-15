@@ -49,6 +49,10 @@ class GamePaths:
         return self.game_dir / "Content" / "Paks"
 
     @property
+    def logic_mods_dir(self) -> Path:
+        return self.pak_root / "LogicMods"
+
+    @property
     def pak_mods_dir(self) -> Path:
         # Newer Subnautica 2 mod managers use ~mods. Retain LogicMods when
         # the installation already has that directory to respect its setup.
@@ -1091,7 +1095,9 @@ class AbyssManager:
             return 0, []
         enabled_ue4ss = [
             m["name"] for m in self.mods
-            if m.get("enabled") and any(f.get("target") == "ue4ss" for f in m.get("files", []))
+            if m.get("enabled") and any(
+                f.get("target") in {"ue4ss", "logicmod"} for f in m.get("files", [])
+            )
         ]
         if enabled_ue4ss:
             raise AbyssError("Disable or remove these UE4SS mods first: " + ", ".join(enabled_ue4ss))
