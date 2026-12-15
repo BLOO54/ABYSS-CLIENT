@@ -177,8 +177,7 @@ class AbyssDialogService:
         y = oy + max(0, (oh - height) // 2)
         x = max(0, min(x, max(0, screen_width - width)))
         y = max(0, min(y, max(0, screen_height - height)))
-        # RoundedPanel normally keeps its canvas at the content's natural
-        # height. This dialog has an explicit screen-bounded geometry, so make
+        # RoundedPanel normally keeps its canvas at the content's natural        # height. This dialog has an explicit screen-bounded geometry, so make
         # the embedded frame follow the canvas; otherwise a tall message can
         # be clipped before the bottom OK / YES / NO action row is reached.
         shell.fit_to_parent()
@@ -357,8 +356,7 @@ class AbyssClient:
             darkcolor=COLORS["line"],
             padding=(9, 7),
         )
-        style.map(
-            "Abyss.TCombobox",
+        style.map(            "Abyss.TCombobox",
             fieldbackground=[("readonly", COLORS["input"])],
             foreground=[("readonly", COLORS["text"])],
             selectbackground=[("readonly", COLORS["panel3"])],
@@ -537,8 +535,7 @@ class AbyssClient:
 
         self.install_update_button = self._button(
             topbar,
-            "↓  INSTALL UPDATE",
-            self.install_available_update,
+            "↓  INSTALL UPDATE",            self.install_available_update,
             primary=True,
             padx=13,
             pady=10,
@@ -717,8 +714,7 @@ class AbyssClient:
             left = sl + sw - width
         if "n" in edges:
             height = max(760, sh - dy)
-            top = st + sh - height
-        self.root.geometry(f"{width}x{height}+{left}+{top}")
+            top = st + sh - height        self.root.geometry(f"{width}x{height}+{left}+{top}")
 
     def _end_window_resize(self, _event=None):
         self._resize_state = None
@@ -852,7 +848,7 @@ class AbyssClient:
             bg=COLORS["hero"],
             bordercolor=COLORS["hero_line"],
             radius=16,
-            height=236,
+            height=280,
         )
         hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
         hero.grid_propagate(False)
@@ -860,7 +856,7 @@ class AbyssClient:
         hero_left = tk.Frame(hero, bg=COLORS["hero"])
         hero_left.pack(
             side="left", fill="both", expand=True,
-            padx=25, pady=20,
+            padx=25, pady=14,
         )
         self._label(
             hero_left,
@@ -896,16 +892,15 @@ class AbyssClient:
         ).pack(anchor="w", pady=(8, 0))
 
         launch_actions = tk.Frame(hero_left, bg=COLORS["hero"])
-        launch_actions.pack(anchor="w", pady=(15, 0))
-        self._button(
-            launch_actions,
+        launch_actions.pack(anchor="w", pady=(12, 0))
+        self._button(            launch_actions,
             "▶  LAUNCH GAME",
             self.launch,
             primary=True,
             padx=15,
-            pady=9,
-            font=(FONT, 11, "bold"),
-            height=68,
+            pady=16,
+            font=(FONT, 12, "bold"),
+            height=88,
         ).pack(side="left")
         folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
         folder_action = self.open_game_folder if has_game_folder else self.choose_game_folder
@@ -915,9 +910,9 @@ class AbyssClient:
             folder_action,
             secondary=True,
             padx=12,
-            pady=9,
-            font=(FONT, 11, "bold"),
-            height=68,
+            pady=16,
+            font=(FONT, 12, "bold"),
+            height=88,
         ).pack(side="left", padx=(8, 0))
 
         if self.hero_image:
@@ -1077,8 +1072,7 @@ class AbyssClient:
                     "•  " + entry,
                     8,
                     COLORS["muted"],
-                    bg=COLORS["panel"],
-                    anchor="w",
+                    bg=COLORS["panel"],                    anchor="w",
                     justify="left",
                     wraplength=350,
                 ).pack(fill="x", anchor="w", pady=5)
@@ -1257,8 +1251,7 @@ class AbyssClient:
             insertbackground=COLORS["accent"],
             relief="flat",
             bd=0,
-            font=(FONT, 8),
-            wrap="word",
+            font=(FONT, 8),            wrap="word",
             highlightthickness=1,
             highlightbackground=COLORS["line"],
             highlightcolor=COLORS["accent"],
@@ -1437,8 +1430,7 @@ class AbyssClient:
             card.bind("<space>", choose, add="+")
 
     def _select_mod_card(self, mod_id: str):
-        if not self.mods_tree or not self.mods_tree.exists(mod_id):
-            return
+        if not self.mods_tree or not self.mods_tree.exists(mod_id):            return
         self.mods_tree.selection_set(mod_id)
         self.selected_mod_id = mod_id
         self._update_mod_details()
@@ -1617,8 +1609,7 @@ class AbyssClient:
         if not updates and failures:
             self.dialogs.showwarning("Mod update check", "\n".join(lines), parent=self.root)
             return
-        message = "New mod releases are available:\n\n" + "\n".join(lines)
-        urls = [item.get("url") for item in updates if item.get("url")]
+        message = "New mod releases are available:\n\n" + "\n".join(lines)        urls = [item.get("url") for item in updates if item.get("url")]
         if failures:
             message += "\n\nSome mods could not be checked:\n" + "\n".join(
                 f"{item['name']}: {item['error']}" for item in failures
@@ -1797,8 +1788,7 @@ class AbyssClient:
         except Exception as exc:
             self.dialogs.showerror("Couldn't uninstall UE4SS", str(exc), parent=self.root)
 
-    def install_7zip_winget(self):
-        winget = shutil_which("winget")
+    def install_7zip_winget(self):        winget = shutil_which("winget")
         if not winget:
             self.dialogs.showwarning("winget not found", "Install 7-Zip from the official website instead.", parent=self.root)
             return
@@ -1978,7 +1968,6 @@ class AbyssClient:
             if not self.configure_update_repo():
                 return
             repo = str(self.manager.settings.get("github_repo", "")).strip()
-
         self.last_update_status = "Checking..."
         self._refresh_dashboard_update_status()
         if self.update_button:
@@ -2157,8 +2146,7 @@ class AbyssClient:
 
     def open_ue4ss_folder(self):
         if not self.manager.game:
-            self.dialogs.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
-            return
+            self.dialogs.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)            return
         open_folder(self.manager.game.ue4ss_mods_dir)
 
     def remove_all_managed(self):
