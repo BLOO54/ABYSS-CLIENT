@@ -5,15 +5,13 @@ from unittest.mock import patch
 import abyss_window
 from abyss_ui import rounded_rectangle_points
 from abyss_window import (
-    GA_ROOT,
-    HTCAPTION,
+    SWP_NOACTIVATE,
+    SWP_NOZORDER,
+    SWP_NOSIZE,
     WS_CAPTION,
     WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW,
     WS_THICKFRAME,
-    SWP_NOACTIVATE,
-    SWP_NOZORDER,
-    SWP_NOSIZE,
     borderless_window_style_values,
     move_windows_window,
 )
