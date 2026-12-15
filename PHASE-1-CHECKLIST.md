@@ -27,10 +27,10 @@ Purpose: complete the foundation work shown as Phase 1 on the ABYSS CLIENT 2.0 r
 
 ## Dependency support clarified
 
-- [x] UE4SS install/import flow is supported: open the Subnautica 2-specific Nexus listing, download the compatible package, then select the downloaded ZIP/7z/RAR in ABYSS.
+- [x] UE4SS install/import flow is supported: open the Subnautica 2-specific Nexus listing, download the non-DEV player package for the stable branch, then select the downloaded ZIP/7z/RAR in ABYSS.
 - [x] UE4SS installs to the detected Binaries/Win64 or Binaries/WinGDK folder, and its existing backup/hash checks remain in use.
 - [x] 7-Zip is optional; it is used for .7z and .rar archives. ZIP imports use Python's standard library.
-- [x] PAK/IO Store asset mods do not require UE4SS.
+- [x] Simple asset-only PAK/IO Store mods can be installed without UE4SS; Blueprint/LogicMods and script/DLL mods are marked as requiring the UE4SS runtime.
 - [x] FModel, UAssetGUI, retoc, and similar authoring tools are not installed as player-side runtime dependencies by ABYSS.
 
 Important limitation: the app does not silently download UE4SS from Nexus. Nexus may require an account/consent and the correct package can vary by game branch. ABYSS opens the download page and installs the archive the user selects.
