@@ -725,7 +725,10 @@ class AbyssClient:
     def _on_root_map(self, _event=None):
         self.root.after(120, self._apply_windows_window_style)
 
-    def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
+    def _button(
+        self, parent, text, command, primary=False, secondary=False,
+        padx=13, pady=9, font=(FONT, 9, "bold"), width=None, height=None,
+    ):
         if primary:
             bg, fg, active = COLORS["accent"], COLORS["accent_ink"], COLORS["accent_hover"]
             border = COLORS["accent"]
@@ -738,7 +741,8 @@ class AbyssClient:
         return RoundedButton(
             parent, text=text, command=command, bg=bg, fg=fg,
             activebackground=active, activeforeground=fg,
-            padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"),
+            padx=padx, pady=pady, cursor="hand2", font=font,
+            width=width, height=height,
             highlightthickness=1, highlightbackground=border, radius=11,
         )
 
@@ -885,8 +889,11 @@ class AbyssClient:
             "▶  LAUNCH GAME",
             self.launch,
             primary=True,
-            padx=15,
-            pady=9,
+            padx=20,
+            pady=14,
+            font=(FONT, 11, "bold"),
+            width=196,
+            height=52,
         ).pack(side="left")
         folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
         folder_action = self.open_game_folder if has_game_folder else self.choose_game_folder
@@ -895,8 +902,11 @@ class AbyssClient:
             folder_action_label,
             folder_action,
             secondary=True,
-            padx=12,
-            pady=9,
+            padx=20,
+            pady=14,
+            font=(FONT, 11, "bold"),
+            width=214,
+            height=52,
         ).pack(side="left", padx=(8, 0))
 
         if self.hero_image:
