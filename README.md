@@ -1,4 +1,4 @@
-# ABYSS CLIENT v1.4.0
+# ABYSS CLIENT v1.4.1
 
 Underwater-themed Subnautica 2 mod manager for Windows.
 
