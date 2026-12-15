@@ -54,9 +54,9 @@ These are existing capabilities in the repository. The 2.0 work should harden an
 - [x] Document the current data-folder layout and create a versioned settings/library schema plan (see DATA-AND-RECOVERY-PLAN.md).
 - [x] Define recovery expectations for failed imports, installs, updates, removals, and app upgrades (see DATA-AND-RECOVERY-PLAN.md).
 - [x] Turn the title-bar handle issue, archive path collisions, interrupted enable/save failure, and package-layout problems into regression tests.
-- [ ] Decide the exact first version of the Spotify feature before committing to its implementation.
+- [x] Define the first Spotify prototype scope as an optional ABYSS companion controls panel; do not embed or stream Spotify audio inside Subnautica 2. See SPOTIFY-FEATURE-SCOPE.md.
 
-**Progress:** Platform/layout targets, package destinations, temporary test fixtures, regression tests, the versioned data-schema/migration plan, and recovery requirements are documented. Spotify's exact first-version scope and real-install verification remain open.
+**Progress:** Platform/layout targets, package destinations, temporary test fixtures, regression tests, the versioned data-schema/migration plan, and recovery requirements are documented. Spotify's initial companion-panel scope is documented; policy/eligibility confirmation and real-install verification remain open.
 
 **Exit gate:** the supported formats, install targets, data that must be preserved, and core acceptance tests are written down.
 
