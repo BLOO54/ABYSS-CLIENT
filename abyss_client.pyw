@@ -143,8 +143,8 @@ class AbyssDialogService:
             field.pack(fill="x", pady=(13, 0), ipady=8)
             field.insert(0, initialvalue or "")
 
-        actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=(2, 17))
-        actions.pack(fill="x")
+        actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=2)
+        actions.pack(fill="x", pady=(2, 17))
         defs = buttons or [("GOT IT", "ok", True)]
         for label, value, primary in defs:
             def handler(selected=value):
