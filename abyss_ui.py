@@ -238,7 +238,7 @@ class RoundedButton(tk.Canvas):
                 self._pady = max(0, int(value))
                 recalculate_size = True
             elif key == "font":
-                self._font.configure(**tkfont.Font(self, font=value).actual())
+                self._font = tkfont.Font(self, font=value)
                 recalculate_size = True
             elif key == "radius":
                 self._radius = max(0, int(value))
