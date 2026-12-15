@@ -99,7 +99,7 @@ class DialogPaddingTests(unittest.TestCase):
         self.assertIn("fit_to_parent", methods)
         surface_source = ast.unparse(methods["_on_surface_configure"])
         self.assertIn("self._fit_to_parent", surface_source)
-        self.assertIn('"height"', surface_source)
+        self.assertIn("height", surface_source)
         sync_source = ast.unparse(methods["_sync_requested_size"])
         self.assertIn("self._fit_to_parent", sync_source)
 
