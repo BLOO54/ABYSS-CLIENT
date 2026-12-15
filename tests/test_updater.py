@@ -116,6 +116,9 @@ class UpdateStartupRollbackTests(unittest.TestCase):
         self.assertIn("StartupDeadline", script)
         self.assertIn("NewProcess.HasExited", script)
         self.assertIn("WorkingDirectory", script)
+        self.assertIn("function Start-AbyssNewInstance", script)
+        self.assertIn("$env:PYINSTALLER_RESET_ENVIRONMENT = '1'", script)
+        self.assertEqual(script.count("Start-AbyssNewInstance $TargetExe"), 2)
 
     def test_installer_restores_and_relaunches_old_executable_on_failure(self):
         with tempfile.TemporaryDirectory() as temp:
