@@ -77,7 +77,9 @@ class ClientOverviewTests(unittest.TestCase):
 
     def test_overview_game_actions_use_prominent_button_sizing(self):
         source = method_source("_render_dashboard")
-        for value in ("width=196", "width=214", "height=68", "font=(FONT, 11, 'bold')"):
+        self.assertNotIn("width=196", source)
+        self.assertNotIn("width=214", source)
+        for value in ("padx=15", "padx=12", "height=68", "font=(FONT, 11, 'bold')"):
             self.assertIn(value, source)
 
     def test_button_helper_accepts_custom_font_and_dimensions(self):

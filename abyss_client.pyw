@@ -902,10 +902,9 @@ class AbyssClient:
             "▶  LAUNCH GAME",
             self.launch,
             primary=True,
-            padx=20,
-            pady=14,
+            padx=15,
+            pady=9,
             font=(FONT, 11, "bold"),
-            width=196,
             height=68,
         ).pack(side="left")
         folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
@@ -915,10 +914,9 @@ class AbyssClient:
             folder_action_label,
             folder_action,
             secondary=True,
-            padx=20,
-            pady=14,
+            padx=12,
+            pady=9,
             font=(FONT, 11, "bold"),
-            width=214,
             height=68,
         ).pack(side="left", padx=(8, 0))
 
