@@ -7,6 +7,8 @@ Purpose: complete the foundation work shown as Phase 1 on the ABYSS CLIENT 2.0 r
 ## Completed in code
 
 - [x] Audited the app entry point, mod engine, updater, custom window helper, build workflow, brand assets, and existing tests.
+- [x] Documented the current data-folder files, record shapes, and proposed versioned 2.0 schema/migration strategy in DATA-AND-RECOVERY-PLAN.md.
+- [x] Defined safe recovery expectations for failed operations, forced shutdown, user-modified files, and app upgrades in DATA-AND-RECOVERY-PLAN.md.
 - [x] Fixed the Windows title-bar target so the custom ABYSS controls are applied to the actual top-level HWND, rather than only Tk's child/client HWND. The native caption/frame is removed while normal app switching styles are retained.
 - [x] Kept the existing ABYSS CLIENT name and logo assets.
 - [x] Refreshed the interface palette to a softer deep-ocean navy/cyan combination.
@@ -47,8 +49,8 @@ Important limitation: the app does not silently download UE4SS from Nexus. Nexus
 ## Deliberately not completed in Phase 1
 
 - [ ] Performance benchmark and optimization measurements.
-- [ ] Versioned settings/library schema and 1.5.x → 2.0 migration plan.
-- [ ] Full durable operation journal for recovery after power loss or forced process termination.
+- [ ] Implemented versioned settings/library schema and executable 1.5.x → 2.0 migration code (the design is documented; the migration itself is future work).
+- [ ] Implemented durable operation journal for recovery after power loss or forced process termination (recovery requirements are documented; the journal itself is future work).
 - [ ] Full package preview before import and verified mod-update download/install workflow.
 - [ ] Full dependency/compatibility repair wizard.
 - [ ] Spotify product specification or prototype.
