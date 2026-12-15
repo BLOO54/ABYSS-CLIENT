@@ -177,6 +177,11 @@ class AbyssDialogService:
         y = oy + max(0, (oh - height) // 2)
         x = max(0, min(x, max(0, screen_width - width)))
         y = max(0, min(y, max(0, screen_height - height)))
+        # RoundedPanel normally keeps its canvas at the content's natural
+        # height. This dialog has an explicit screen-bounded geometry, so make
+        # the embedded frame follow the canvas; otherwise a tall message can
+        # be clipped before the bottom OK / YES / NO action row is reached.
+        shell.fit_to_parent()
         dialog.geometry(f"{width}x{height}+{x}+{y}")
         # Borderless transient windows can open behind the main window on Windows.
         # Briefly raise this modal above the app so update confirmations are visible.
