@@ -85,5 +85,46 @@ class DialogPaddingTests(unittest.TestCase):
         self.assertIn("max_height", height_source)
 
 
+    def test_rounded_panel_constrains_embedded_content_to_dialog_viewport(self):
+        source = (ROOT / "abyss_ui.py").read_text(encoding="utf-8")
+        tree = ast.parse(source, filename="abyss_ui.py")
+        panel = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "RoundedPanel"
+        )
+        methods = {
+            node.name: node for node in panel.body
+            if isinstance(node, ast.FunctionDef)
+        }
+        self.assertIn("fit_to_parent", methods)
+        surface_source = ast.unparse(methods["_on_surface_configure"])
+        self.assertIn("self._fit_to_parent", surface_source)
+        self.assertIn('"height"', surface_source)
+        sync_source = ast.unparse(methods["_sync_requested_size"])
+        self.assertIn("self._fit_to_parent", sync_source)
+
+        client_source = (ROOT / "abyss_client.pyw").read_text(encoding="utf-8")
+        client_tree = ast.parse(client_source, filename="abyss_client.pyw")
+        service = next(
+            node for node in client_tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "AbyssDialogService"
+        )
+        show = next(
+            node for node in service.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_show"
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "shell"
+                and node.func.attr == "fit_to_parent"
+                for node in ast.walk(show)
+            ),
+            "The dialog must constrain its rounded panel to the screen-sized viewport.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
