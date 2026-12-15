@@ -522,7 +522,7 @@ class AbyssClient:
         return "break"
 
     def _move_window(self, event):
-        if os.name == "nt" or not self._window_drag_offset or self._window_maximized:
+        if not self._window_drag_offset or self._window_maximized:
             return
         x = event.x_root - self._window_drag_offset[0]
         y = event.y_root - self._window_drag_offset[1]
