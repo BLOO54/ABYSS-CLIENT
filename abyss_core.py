@@ -368,7 +368,7 @@ def _strip_single_wrapper(root: Path) -> Path:
         children = [p for p in current.iterdir() if p.name not in ("__MACOSX", ".DS_Store")]
         files = [p for p in children if p.is_file()]
         dirs = [p for p in children if p.is_dir()]
-        if len(dirs) == 1 and not files:
+        if len(dirs) == 1 and not files and dirs[0].name.casefold() != "logicmods":
             current = dirs[0]
         else:
             return current
@@ -689,9 +689,20 @@ class AbyssManager:
     def _resolve_mod_dest(self, item: dict) -> Path:
         base = self._target_root(item["target"])
         relative = safe_relative(item["relative"])
-        destination = (base / relative).resolve()
+        base = base.resolve()
+        candidate = base / relative
+        # Do not follow any link planted in the game directory, even if the link
+        # currently points back inside the target folder.
+        cursor = base
+        if cursor.is_symlink():
+            raise AbyssError(f"ABYSS won't write through a linked mod directory: {cursor}")
+        for part in relative.parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise AbyssError(f"ABYSS won't write through a symbolic link: {cursor}")
+        destination = candidate.resolve()
         try:
-            destination.relative_to(base.resolve())
+            destination.relative_to(base)
         except ValueError:
             raise AbyssError("A mod contains a destination outside its mod directory.")
         return destination
@@ -738,7 +749,7 @@ class AbyssManager:
             except (AbyssError, OSError) as exc:
                 warnings.append(str(exc))
                 continue
-            owner = owners.get(str(destination).lower())
+            owner = owners.get(str(destination).casefold())
             if owner:
                 warnings.append(f"File conflict: {destination.name} is already supplied by {owner}.")
             elif mod.get("enabled"):
@@ -1227,7 +1238,7 @@ class AbyssManager:
             result.append((
                 "Game executable",
                 "Found" if self.game.executable else "Not found",
-                str(self.game.executable or "Expected Subnautica2.exe in Binaries\\Win64"),
+                str(self.game.executable or "Expected Subnautica2.exe in Binaries\\Win64 or WinGDK"),
             ))
             ue4ss_state = self.ue4ss_state()
             ue4ss_details = "UE4SS is only required for script and DLL mods."
