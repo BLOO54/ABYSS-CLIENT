@@ -563,9 +563,9 @@ class AbyssManager:
         # This also covers symlink/permission failures while copying a selected folder.
         staging_parent = Path(tempfile.mkdtemp(prefix="abyss-import-"))
         stage = staging_parent / "payload"
-        stage.mkdir()
         library_root: Path | None = None
         try:
+            stage.mkdir()
             if source.is_dir():
                 for item in source.rglob("*"):
                     if item.is_symlink():
