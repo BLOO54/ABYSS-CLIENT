@@ -75,6 +75,17 @@ class ClientOverviewTests(unittest.TestCase):
         ):
             self.assertIn(expression, source)
 
+    def test_overview_game_actions_use_prominent_button_sizing(self):
+        source = method_source("_render_dashboard")
+        for value in ("width=196", "width=214", "height=52", "font=(FONT, 11, 'bold')"):
+            self.assertIn(value, source)
+
+    def test_button_helper_accepts_custom_font_and_dimensions(self):
+        source = method_source("_button")
+        self.assertIn("font=font", source)
+        self.assertIn("width=width", source)
+        self.assertIn("height=height", source)
+
     def test_overview_contains_no_mock_mod_records(self):
         source = method_source("_render_dashboard")
         self.assertNotIn("Inventory QoL", source)
@@ -119,6 +130,31 @@ class ClientModLibraryTests(unittest.TestCase):
         self.assertRegex(source, r"table_card\.grid\(row=2, column=0")
         self.assertRegex(source, r"detail_card\.grid\(row=2, column=1")
         self.assertIn("MOD DETAILS", source)
+
+    def test_mod_library_uses_selectable_card_library(self):
+        source = method_source("_render_mods")
+        self.assertIn("self.mods_list_canvas", source)
+        self.assertIn("self.mods_list_frame", source)
+        self.assertIn("YOUR LIBRARY", source)
+        self.assertIn("MOD DETAILS", source)
+        self.assertNotIn("tree.grid(", source)
+
+    def test_mod_library_cards_keep_live_counts_empty_state_and_selection(self):
+        render = method_source("_render_mod_cards")
+        select = method_source("_select_mod_card")
+        populate = method_source("_populate_mods")
+        self.assertIn("self.manager.mods", render)
+        self.assertIn("self.manager.external_mods()", render)
+        self.assertIn("YOUR LIBRARY IS EMPTY", render)
+        self.assertIn("NO MATCHING MODS", render)
+        self.assertIn("self._render_mod_cards()", populate)
+        self.assertIn("self._update_mod_details()", select)
+
+    def test_mod_inspector_title_uses_real_selected_mod_metadata(self):
+        source = method_source("_update_mod_details")
+        self.assertIn("self.mod_title_label.configure", source)
+        self.assertIn("self.mod_subtitle_label.configure", source)
+        self.assertIn("DETECTED EXTERNALLY", source)
 
     def test_mod_library_keeps_all_existing_actions(self):
         source = method_source("_render_mods")
