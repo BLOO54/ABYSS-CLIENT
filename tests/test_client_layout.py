@@ -91,7 +91,8 @@ class ClientModLibraryTests(unittest.TestCase):
         source = method_source("_render_mods")
         self.assertIn("self.mods_tree", source)
         self.assertIn("self.mod_details_text", source)
-        self.assertIn("column=1", source)
+        self.assertRegex(source, r"table_card\\.grid\\(row=2, column=0")
+        self.assertRegex(source, r"detail_card\\.grid\\(row=2, column=1")
         self.assertIn("MOD DETAILS", source)
 
     def test_mod_library_keeps_all_existing_actions(self):
