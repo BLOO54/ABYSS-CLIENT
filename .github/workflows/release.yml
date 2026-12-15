@@ -76,20 +76,24 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip pyinstaller
+          $icon = (Resolve-Path -LiteralPath '.\abyss_icon.ico').Path
+          $logo = (Resolve-Path -LiteralPath '.\abyss_logo.png').Path
+          $hero = (Resolve-Path -LiteralPath '.\abyss_hero.png').Path
+          $entry = (Resolve-Path -LiteralPath '.\abyss_client.pyw').Path
           python -m PyInstaller `
             --noconfirm `
             --clean `
             --onefile `
             --windowed `
             --name ABYSS `
-            --icon .\abyss_icon.ico `
-            --add-data ".\abyss_icon.ico;." `
-            --add-data ".\abyss_logo.png;." `
-            --add-data ".\abyss_hero.png;." `
+            --icon $icon `
+            --add-data "$icon;." `
+            --add-data "$logo;." `
+            --add-data "$hero;." `
             --distpath dist `
             --workpath build/work `
             --specpath build/spec `
-            .\abyss_client.pyw
+            $entry
           if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
           if (-not (Test-Path -LiteralPath 'dist\ABYSS.exe' -PathType Leaf)) {
             throw 'Build completed without producing dist\ABYSS.exe.'
