@@ -81,6 +81,12 @@ class ClientOverviewTests(unittest.TestCase):
         self.assertNotIn("Base Builder Tools", source)
         self.assertNotIn("Seaglide Tweaks", source)
 
+    def test_overview_offers_game_folder_setup_when_not_configured(self):
+        source = method_source("_render_dashboard")
+        self.assertIn("self.choose_game_folder", source)
+        self.assertIn("SET GAME FOLDER", source)
+        self.assertIn("OPEN GAME FOLDER", source)
+
     def test_update_status_is_initialized_and_updated_from_real_results(self):
         init_source = method_source("__init__")
         finish_source = method_source("_finish_update_check")
