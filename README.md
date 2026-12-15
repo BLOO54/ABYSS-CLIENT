@@ -1,4 +1,4 @@
-# ABYSS CLIENT v1.5.2
+# ABYSS CLIENT v1.5.3
 
 Underwater-themed Subnautica 2 mod manager for Windows, with a custom frameless window that remains a normal Alt+Tab application, silent ABYSS-branded dialogs, and a generated icon verified inside the Windows EXE.
 
@@ -12,7 +12,7 @@ Underwater-themed Subnautica 2 mod manager for Windows, with a custom frameless 
 
 ## Build
 
-Run `Build-ABYSS-EXE.ps1` on Windows with Python 3.10+ available. The script creates an isolated build environment, generates the Windows icon, builds `dist/ABYSS.exe`, and verifies the icon resources embedded in the executable.
+Run `Build-ABYSS-EXE.ps1` on Windows with Python 3.10+ available. The script creates an isolated build environment, generates the Windows icon, builds `dist/ABYSS.exe`, writes the ABYSS artwork into the main Windows icon resource, and verifies that the embedded image bytes match the generated ICO.
 
 ## Optional mod metadata
 
