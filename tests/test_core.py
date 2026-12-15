@@ -286,7 +286,10 @@ class AbyssCoreTests(unittest.TestCase):
             self.skipTest("Symbolic links are unavailable in this test environment")
 
         staging = Path(self.temp.name) / "controlled-staging"
-        with patch("abyss_core.tempfile.mkdtemp", return_value=str(staging)):
+        def make_staging(*_args, **_kwargs):
+            staging.mkdir()
+            return str(staging)
+        with patch("abyss_core.tempfile.mkdtemp", side_effect=make_staging):
             with self.assertRaises(Exception):
                 self.manager.install_mod(source, enable_after=False)
         self.assertFalse(staging.exists())
