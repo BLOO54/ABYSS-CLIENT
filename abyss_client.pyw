@@ -1149,9 +1149,6 @@ class AbyssClient:
         table_card.grid(row=2, column=0, sticky="nsew", padx=(0, 7))
         table_card.grid_rowconfigure(1, weight=1)
         table_card.grid_columnconfigure(0, weight=1)
-        self._label(
-            table_card, "INSTALLED CONTENT", 8, COLORS["accent"], True,
-        ).grid(row=0, column=0, sticky="w", padx=4, pady=(0, 7))
         library_header = tk.Frame(table_card, bg=COLORS["panel"])
         library_header.grid(row=0, column=0, sticky="ew", padx=4, pady=(0, 8))
         self._label(
@@ -1424,6 +1421,9 @@ class AbyssClient:
 
             for widget in (card, top, marker, name_label, badge, metadata):
                 widget.bind("<Button-1>", choose, add="+")
+            card.configure(takefocus=1)
+            card.bind("<Return>", choose, add="+")
+            card.bind("<space>", choose, add="+")
 
     def _select_mod_card(self, mod_id: str):
         if not self.mods_tree or not self.mods_tree.exists(mod_id):
