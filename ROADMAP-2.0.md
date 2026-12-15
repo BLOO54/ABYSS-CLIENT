@@ -2,7 +2,7 @@
 
 **Status:** Phase 1 foundation changes merged; remaining validation is tracked in PHASE-1-CHECKLIST.md  
 **Target release:** 2.0.0  
-**Current baseline:** 1.5.7  
+**Current baseline:** 1.5.8  
 **Schedule:** Milestone-based; no release date is promised yet.
 
 ABYSS CLIENT 2.0 is intended to be a major reliability and usability upgrade—not just a visual refresh. The priority is to make mod installation, enabling, disabling, updating, and removing predictable and safe on real Subnautica 2 installations. The Spotify project is a separate major feature track, but it must not be allowed to destabilize the mod manager.
@@ -25,9 +25,9 @@ By the 2.0.0 release, a user should be able to:
 
 **Release principle:** reliability comes before extra features. A flashy interface or Spotify integration does not count as a successful 2.0 if installing and managing mods is still unreliable.
 
-## 2. Current baseline (1.5.7)
+## 2. Current baseline (1.5.8)
 
-These are existing capabilities in the repository. The 2.0 work should harden and improve them rather than assume they do not exist. Version 1.5.7 adds foundation work: WinGDK path recognition, correct PAK/LogicMods destinations, expanded archive validation, more defensive enable/restore behavior, and a custom title bar fix.
+These are existing capabilities in the repository. The 2.0 work should harden and improve them rather than assume they do not exist. Versions 1.5.7–1.5.8 add foundation work: WinGDK path recognition, correct PAK/LogicMods destinations, expanded archive validation, more defensive enable/restore behavior, and a custom title bar fix.
 
 | Area | Current baseline |
 |---|---|
