@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.5.3"
+        default: "1.5.4"
         type: string
   push:
     branches:
@@ -28,6 +28,7 @@ on:
       - "abyss_window.py"
       - "verify_exe_icon.py"
       - "embed_exe_icon.py"
+      - "verify_exe_package.py"
       - "tests/**"
 
 permissions:
@@ -77,7 +78,9 @@ jobs:
       - name: Compile app and run tests
         shell: pwsh
         run: |
-          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py abyss_window.py verify_exe_icon.py embed_exe_icon.py
+          python -m pip install --upgrade pillow
+          if ($LASTEXITCODE -ne 0) { throw 'Pillow could not be installed for the brand-asset tests.' }
+          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py abyss_window.py verify_exe_icon.py embed_exe_icon.py verify_exe_package.py
           if ($LASTEXITCODE -ne 0) { throw 'Python compile check failed.' }
           python -m unittest discover -s tests -v
 
@@ -137,6 +140,12 @@ jobs:
           Write-Host 'Embedding the ABYSS artwork as the EXE main icon...'
           python embed_exe_icon.py --exe 'dist\ABYSS.exe' --icon $icon
           if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
+          Write-Host 'Verifying one-file package contents and size...'
+          python verify_exe_package.py --exe 'dist\ABYSS.exe'
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The ABYSS EXE is missing its bundled Python/Tk runtime or app assets.'
+          }
+          Write-Host ("Verified EXE size: {0:N0} bytes" -f (Get-Item 'dist\ABYSS.exe').Length)
           Write-Host 'Running frozen application runtime smoke test...'
           & '.\dist\ABYSS.exe' --abyss-runtime-smoke-test
           if ($LASTEXITCODE -ne 0) {
@@ -147,6 +156,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
           }
+      - name: Save verified Windows EXE build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: abyss-exe-verified
+          path: dist/ABYSS.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Generate SHA-256 checksum
         shell: pwsh
         run: |
