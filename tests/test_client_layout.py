@@ -115,6 +115,34 @@ class ClientOverviewTests(unittest.TestCase):
             self.assertIn("_refresh_dashboard_update_status", method_source(method_name))
 
 
+    def test_install_update_button_appears_after_a_newer_release_is_found(self):
+        init = method_source("__init__")
+        shell = method_source("_build_shell")
+        show_update = method_source("_set_available_update")
+        finish_check = method_source("_finish_update_check")
+        self.assertIn("self.install_update_button", init + shell)
+        self.assertIn("INSTALL UPDATE", shell)
+        self.assertIn("self.available_update_release = release", show_update)
+        self.assertIn("pack_forget", show_update)
+        self.assertIn("_set_available_update(release)", finish_check)
+        self.assertIn("_set_available_update(None)", finish_check)
+        self.assertNotIn("askyesno", finish_check)
+
+    def test_install_update_button_uses_the_existing_verified_install_flow(self):
+        install = method_source("install_available_update")
+        download = method_source("_download_update_worker")
+        handoff = method_source("_install_downloaded_update")
+        self.assertIn("self._download_update_worker", install)
+        self.assertIn("download_update", download)
+        self.assertIn("start_self_update", handoff)
+
+    def test_failed_update_download_restores_install_button_for_retry(self):
+        source = method_source("_finish_update_download_error")
+        self.assertIn("self.install_update_button.configure", source)
+        self.assertIn("INSTALL UPDATE", source)
+        self.assertIn("self.available_update_release", source)
+
+
 class ClientModLibraryTests(unittest.TestCase):
     def test_mod_library_keeps_search_and_all_existing_filters(self):
         source = method_source("_render_mods")
