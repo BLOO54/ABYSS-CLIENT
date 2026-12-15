@@ -265,5 +265,54 @@ class AbyssCoreTests(unittest.TestCase):
         self.assertTrue((binary / "ue4ss" / "UE4SS.dll").is_file())
 
 
+    def test_single_logicmods_folder_is_not_treated_as_archive_wrapper(self):
+        package = Path(self.temp.name) / "wrapped-logicmods"
+        nested = package / "DownloadWrapper" / "LogicMods" / "SubnauticaPlugin"
+        nested.mkdir(parents=True)
+        (nested / "Plugin.pak").write_bytes(b"logic")
+        record = self.manager.install_mod(package, enable_after=False)
+        self.assertEqual(record["files"][0]["target"], "logicmod")
+        self.assertEqual(record["files"][0]["relative"], "SubnauticaPlugin/Plugin.pak")
+
+    def test_source_folder_symlink_failure_cleans_staging_directory(self):
+        import os
+        source = Path(self.temp.name) / "symlink-source"
+        source.mkdir()
+        outside = Path(self.temp.name) / "outside.pak"
+        outside.write_bytes(b"outside")
+        try:
+            os.symlink(outside, source / "linked.pak")
+        except (OSError, NotImplementedError):
+            self.skipTest("Symbolic links are unavailable in this test environment")
+
+        staging = Path(self.temp.name) / "controlled-staging"
+        with patch("abyss_core.tempfile.mkdtemp", return_value=str(staging)):
+            with self.assertRaises(Exception):
+                self.manager.install_mod(source, enable_after=False)
+        self.assertFalse(staging.exists())
+
+    def test_mod_destination_symlink_is_rejected(self):
+        import os
+        package = Path(self.temp.name) / "linked-destination-package"
+        nested = package / "LogicMods" / "Plugin"
+        nested.mkdir(parents=True)
+        (nested / "Plugin.pak").write_bytes(b"payload")
+
+        outside = Path(self.temp.name) / "outside-mod-dir"
+        outside.mkdir()
+        logic_root = self.game_dir / "Content" / "Paks" / "LogicMods"
+        logic_root.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(outside, logic_root, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symbolic links are unavailable in this test environment")
+
+        record = self.manager.install_mod(package, enable_after=False)
+        from abyss_core import AbyssError
+        with self.assertRaises(AbyssError):
+            self.manager.set_mod_enabled(record["id"], True)
+        self.assertEqual(list(outside.iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()
