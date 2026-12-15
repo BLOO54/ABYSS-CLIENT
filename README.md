@@ -16,7 +16,7 @@ Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing
 
 ## Dependency notes
 
-UE4SS is the main game-side runtime used by supported Lua/script and DLL mods. The Dependencies page opens the Subnautica 2-specific UE4SS Nexus page; after downloading a package compatible with the current game branch, select the downloaded archive in ABYSS to install it. Nexus downloads are not silently fetched by the app. Standard PAK/IO Store asset mods do not require UE4SS. 7-Zip is an optional archive utility, not a mod loader.
+UE4SS is required by most gameplay mods, including script/DLL mods and Blueprint mods that use the LogicMods loader. Simple asset-only PAK/IO Store mods may not need it; follow each mod's requirements. The Dependencies page opens the Subnautica 2-specific UE4SS Nexus page; for playing, choose the non-DEV package and check that it matches your game branch. The current listing says it supports the stable branch and not the Experimental branch. After downloading a compatible package, select the downloaded archive in ABYSS to install it. Nexus downloads are not silently fetched by the app. 7-Zip is an optional archive utility, not a mod loader.
 
 ## Build
 
