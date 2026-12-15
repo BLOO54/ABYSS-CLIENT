@@ -108,7 +108,7 @@ class AbyssDialogService:
         tk.Frame(titlebar, bg=accent, width=4).pack(side="left", fill="y")
         tk.Label(titlebar, text=f"  ABYSS  /  {str(title).upper()}",
                  bg=c["chrome"], fg=c["text"], font=(self.font, 8, "bold"),
-                 anchor="w").pack(side="left", fill="both", expand=True)
+                 anchor="w").pack(side="left", fill="y")
 
         def finish(value):
             result["value"] = value
