@@ -12,7 +12,6 @@ $DistRoot = Join-Path $ProjectRoot 'dist'
 $BrandScriptPath = Join-Path $ProjectRoot 'build_brand_assets.py'
 $IconVerifierPath = Join-Path $ProjectRoot 'verify_exe_icon.py'
 $PackageVerifierPath = Join-Path $ProjectRoot 'verify_exe_package.py'
-$IconEmbedderPath = Join-Path $ProjectRoot 'embed_exe_icon.py'
 $BrandRoot = Join-Path $BuildRoot 'brand'
 $IconPath = Join-Path $BrandRoot 'abyss_icon.ico'
 $RuntimeIconPath = Join-Path $BrandRoot 'abyss_runtime_icon.png'
@@ -141,21 +140,20 @@ try {
         throw 'The build command finished, but dist\ABYSS.exe was not created.'
     }
 
-    Write-Host '[4/7] Embedding the ABYSS artwork as the EXE main icon...' -ForegroundColor Cyan
-    & $VenvPython $IconEmbedderPath --exe $ExePath --icon $IconPath
-    if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
-
-    Write-Host '[5/7] Verifying the complete one-file Python/Tk package...' -ForegroundColor Cyan
+    # PyInstaller has already embedded --icon into the PE. Do not call
+    # BeginUpdateResource/EndUpdateResource here: that can remove the appended
+    # PyInstaller one-file CArchive from the executable.
+    Write-Host '[4/6] Verifying the complete one-file Python/Tk package...' -ForegroundColor Cyan
     & $VenvPython $PackageVerifierPath --exe $ExePath
     if ($LASTEXITCODE -ne 0) { throw 'The ABYSS EXE is missing required runtime or application files.' }
 
-    Write-Host '[6/7] Running the frozen EXE startup test...' -ForegroundColor Cyan
+    Write-Host '[5/6] Running the frozen EXE startup test...' -ForegroundColor Cyan
     & $ExePath --abyss-runtime-smoke-test
     if ($LASTEXITCODE -ne 0) {
         throw "The packaged ABYSS runtime failed its startup test (exit code $LASTEXITCODE). No release should be made."
     }
 
-    Write-Host '[7/7] Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
+    Write-Host '[6/6] Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
     & $VenvPython $IconVerifierPath --exe $ExePath --icon $IconPath
     if ($LASTEXITCODE -ne 0) {
         throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
