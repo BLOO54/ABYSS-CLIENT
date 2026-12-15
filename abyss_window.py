@@ -68,9 +68,6 @@ def apply_windows_borderless_style(root) -> None:
 
     window_style = get_long(wintypes.HWND(hwnd), GWL_STYLE)
     extended_style = get_long(wintypes.HWND(hwnd), GWL_EXSTYLE)
-    window_style, extended_style = borderless_window_style_values(
-        window_style, extended_style
-    )
     new_window_style, new_extended_style = borderless_window_style_values(
         window_style, extended_style
     )
