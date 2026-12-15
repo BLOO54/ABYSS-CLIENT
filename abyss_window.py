@@ -84,7 +84,7 @@ def apply_windows_borderless_style(root) -> None:
         error = ctypes.get_last_error()
         raise OSError(error, "Windows could not apply the ABYSS borderless window style.")
 
- 
+
 def move_windows_window(root, x: int, y: int, user32=None) -> bool:
     """Move the top-level ABYSS window without entering the Win32 modal drag loop."""
     if os.name != "nt":
