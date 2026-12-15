@@ -120,12 +120,17 @@ class RoundedPanel(tk.Frame):
         try:
             if not self.winfo_exists():
                 return
-            content_width = self._fixed_width or self.winfo_reqwidth()
-            content_height = self._fixed_height or self.winfo_reqheight()
-            requested = (
-                max(80, int(content_width) + 2 * self._inset),
-                max(50, int(content_height) + 2 * self._inset),
+            requested_width = (
+                int(self._fixed_width)
+                if self._fixed_width is not None
+                else self.winfo_reqwidth() + 2 * self._inset
             )
+            requested_height = (
+                int(self._fixed_height)
+                if self._fixed_height is not None
+                else self.winfo_reqheight() + 2 * self._inset
+            )
+            requested = (max(80, requested_width), max(50, requested_height))
             if requested != self._last_request:
                 self._last_request = requested
                 self._canvas.configure(width=requested[0], height=requested[1])
