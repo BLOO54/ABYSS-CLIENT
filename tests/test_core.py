@@ -87,7 +87,7 @@ class AbyssCoreTests(unittest.TestCase):
         )
 
     def test_existing_game_file_is_reported_as_conflict(self):
-        destination = self.game_dir / "Content" / "Paks" / "~mods"
+        destination = self.game_dir / "Content" / "Paks"
         destination.mkdir(parents=True)
         (destination / "Example.pak").write_bytes(b"game-owned file")
         record = self.manager.install_mod(self.make_mod_folder("new-mod"), enable_after=False)
@@ -159,6 +159,110 @@ class AbyssCoreTests(unittest.TestCase):
         self.assertTrue(any("Left changed file untouched" in item for item in warnings))
         self.assertIn("ue4ss", self.manager.dependencies)
         self.assertEqual((self.win64 / "dwmapi.dll").read_bytes(), b"changed by another tool")
+
+
+    def test_normal_pak_bundle_files_install_directly_into_content_paks(self):
+        package = Path(self.temp.name) / "wrapped-pak-bundle"
+        (package / "SomeDownloadFolder").mkdir(parents=True)
+        for filename in ("OceanMod.pak", "OceanMod.ucas", "OceanMod.utoc", "OceanMod.sig"):
+            (package / "SomeDownloadFolder" / filename).write_bytes(filename.encode())
+        record = self.manager.install_mod(package, enable_after=False)
+
+        self.assertEqual(record["type"], "PAK")
+        targets = {item["relative"] for item in record["files"]}
+        self.assertEqual(targets, {"OceanMod.pak", "OceanMod.ucas", "OceanMod.utoc", "OceanMod.sig"})
+        self.manager.set_mod_enabled(record["id"], True)
+        for filename in targets:
+            self.assertTrue((self.game_dir / "Content" / "Paks" / filename).is_file())
+
+    def test_logicmods_package_keeps_logicmods_target_folder(self):
+        package = Path(self.temp.name) / "logicmods-package"
+        nested = package / "LogicMods" / "ExampleLogicMod"
+        nested.mkdir(parents=True)
+        (nested / "ExampleLogicMod.pak").write_bytes(b"logic mod")
+        record = self.manager.install_mod(package, enable_after=False)
+
+        self.assertEqual(record["files"][0]["target"], "logicmod")
+        self.assertEqual(record["files"][0]["relative"], "ExampleLogicMod/ExampleLogicMod.pak")
+        self.manager.set_mod_enabled(record["id"], True)
+        expected = self.game_dir / "Content" / "Paks" / "LogicMods" / "ExampleLogicMod" / "ExampleLogicMod.pak"
+        self.assertEqual(expected.read_bytes(), b"logic mod")
+
+    def test_unsafe_windows_path_components_are_rejected(self):
+        from abyss_core import safe_relative, AbyssError
+        for value in ("../outside.dll", "folder:stream.dll", "CON.txt", "badname. ", "nul/file.dll"):
+            with self.subTest(value=value), self.assertRaises(AbyssError):
+                safe_relative(value)
+
+    def test_zip_case_colliding_paths_are_rejected_before_extract(self):
+        from abyss_core import extract_archive, AbyssError
+        archive_path = Path(self.temp.name) / "case-collision.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("Mods/Test.pak", b"first")
+            archive.writestr("mods/test.PAK", b"second")
+        destination = Path(self.temp.name) / "case-collision-out"
+        destination.mkdir()
+        with self.assertRaises(AbyssError):
+            extract_archive(archive_path, destination)
+        self.assertEqual(list(destination.iterdir()), [])
+
+    def test_zip_file_directory_collision_is_rejected(self):
+        from abyss_core import extract_archive, AbyssError
+        archive_path = Path(self.temp.name) / "file-directory-collision.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("Mods", b"file")
+            archive.writestr("Mods/Plugin.pak", b"child")
+        destination = Path(self.temp.name) / "file-directory-collision-out"
+        destination.mkdir()
+        with self.assertRaises(AbyssError):
+            extract_archive(archive_path, destination)
+        self.assertEqual(list(destination.iterdir()), [])
+
+    def test_failed_enable_rolls_back_installed_files_and_enabled_state(self):
+        record = self.manager.install_mod(self.make_mod_folder("save-failure"), enable_after=False)
+        with patch.object(self.manager, "save", side_effect=OSError("simulated settings write failure")):
+            with self.assertRaises(OSError):
+                self.manager.set_mod_enabled(record["id"], True)
+
+        self.assertFalse(next(m for m in self.manager.mods if m["id"] == record["id"])["enabled"])
+        self.assertFalse((self.game_dir / "Content" / "Paks" / "Example.pak").exists())
+
+    def test_steam_inner_install_layout_is_detected(self):
+        root = Path(self.temp.name) / "Steam" / "steamapps" / "common" / "Subnautica2"
+        game_dir = root / "Subnautica2"
+        (game_dir / "Content" / "Paks").mkdir(parents=True)
+        binary = game_dir / "Binaries" / "Win64"
+        binary.mkdir(parents=True)
+        (binary / "Subnautica2.exe").write_bytes(b"exe")
+        from abyss_core import resolve_game_paths
+        paths = resolve_game_paths(root)
+        self.assertEqual(paths.game_dir, game_dir)
+        self.assertEqual(paths.win64, binary)
+        self.assertEqual(paths.executable, binary / "Subnautica2.exe")
+
+    def test_xbox_wingdk_layout_is_detected_from_outer_folder(self):
+        root = Path(self.temp.name) / "XboxGames" / "Subnautica 2"
+        game_dir = root / "Content" / "Subnautica2"
+        (game_dir / "Content" / "Paks").mkdir(parents=True)
+        binary = game_dir / "Binaries" / "WinGDK"
+        binary.mkdir(parents=True)
+        from abyss_core import resolve_game_paths
+        paths = resolve_game_paths(root)
+        self.assertEqual(paths.game_dir, game_dir)
+        self.assertEqual(paths.win64, binary)
+        self.assertIsNone(paths.executable)
+
+    def test_xbox_win_gdk_is_recognized_as_dependency_target(self):
+        root = Path(self.temp.name) / "XboxGames" / "Subnautica 2"
+        game_dir = root / "Content" / "Subnautica2"
+        (game_dir / "Content" / "Paks").mkdir(parents=True)
+        binary = game_dir / "Binaries" / "WinGDK"
+        binary.mkdir(parents=True)
+        self.manager.set_game(root)
+        package = self.make_ue4ss_zip("UE4SS-WinGDK.zip", b"loader", b"runtime")
+        self.manager.import_ue4ss_dependency(package)
+        self.assertTrue((binary / "dwmapi.dll").is_file())
+        self.assertTrue((binary / "ue4ss" / "UE4SS.dll").is_file())
 
 
 if __name__ == "__main__":
