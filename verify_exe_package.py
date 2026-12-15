@@ -11,14 +11,18 @@ REQUIRED_ARCHIVE_ITEMS = {
     "abyss_runtime_icon.png",
     "pyz.pyz",
 }
-MINIMUM_EXE_BYTES = 5 * 1024 * 1024
+MINIMUM_PYTHON_DLL_BYTES = 1_000_000
 
 
-def validate_archive_members(member_names: set[str]) -> set[str]:
-    normalized = {
+def normalize_archive_members(member_names: set[str]) -> set[str]:
+    return {
         PurePosixPath(name.replace("\\", "/")).name.lower()
         for name in member_names
     }
+
+
+def validate_archive_members(member_names: set[str]) -> set[str]:
+    normalized = normalize_archive_members(member_names)
     missing = REQUIRED_ARCHIVE_ITEMS - normalized
     if missing:
         raise RuntimeError(
@@ -33,10 +37,6 @@ def verify_exe_package(exe_path: Path) -> tuple[int, set[str]]:
     if not exe_path.is_file():
         raise FileNotFoundError(exe_path)
     size = exe_path.stat().st_size
-    if size < MINIMUM_EXE_BYTES:
-        raise RuntimeError(
-            f"The EXE is only {size:,} bytes; the bundled application runtime appears incomplete."
-        )
 
     try:
         from PyInstaller.archive.readers import CArchiveReader
@@ -47,11 +47,36 @@ def verify_exe_package(exe_path: Path) -> tuple[int, set[str]]:
 
     try:
         archive = CArchiveReader(str(exe_path))
-        names = set(archive.toc.keys())
     except Exception as exc:
-        raise RuntimeError(f"Could not read the PyInstaller one-file archive: {exc}") from exc
+        raise RuntimeError(
+            f"The EXE does not contain a readable PyInstaller one-file archive: {exc}"
+        ) from exc
 
-    return size, validate_archive_members(names)
+    names = set(archive.toc.keys())
+    normalized = validate_archive_members(names)
+
+    # Check the actual Python runtime entry rather than assuming that a given
+    # overall EXE size means the package is complete.
+    python_entry_name = next(
+        name for name in names if PurePosixPath(name.replace("\\", "/")).name.lower() == "python311.dll"
+    )
+    _, _, python_uncompressed_size, _, _ = archive.toc[python_entry_name]
+    if python_uncompressed_size < MINIMUM_PYTHON_DLL_BYTES:
+        raise RuntimeError(
+            "The bundled python311.dll is unexpectedly small "
+            f"({python_uncompressed_size:,} bytes)."
+        )
+
+    for required_name in REQUIRED_ARCHIVE_ITEMS:
+        actual_name = next(
+            name for name in names
+            if PurePosixPath(name.replace("\\", "/")).name.lower() == required_name
+        )
+        payload = archive.extract(actual_name)
+        if not payload:
+            raise RuntimeError(f"The bundled {required_name} item is empty.")
+
+    return size, normalized
 
 
 def main() -> int:
@@ -67,7 +92,8 @@ def main() -> int:
 
     print(
         f"Verified one-file package: {size:,} bytes; "
-        f"{len(names)} archive entries; Python 3.11, VC runtime, and ABYSS assets present."
+        f"{len(names)} archive entries; full Python 3.11 runtime, VC runtime, "
+        "PYZ, and ABYSS assets are present."
     )
     return 0
 
