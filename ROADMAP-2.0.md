@@ -1,6 +1,6 @@
 # ABYSS CLIENT 2.0 — Project Roadmap
 
-**Status:** Phase 1 foundation implementation completed; Phase 2 is next  
+**Status:** Phase 1 foundation changes merged; remaining validation is tracked in PHASE-1-CHECKLIST.md  
 **Target release:** 2.0.0  
 **Current baseline:** 1.5.7  
 **Schedule:** Milestone-based; no release date is promised yet.
@@ -51,12 +51,12 @@ These are existing capabilities in the repository. The 2.0 work should harden an
 - [x] Define the initial Windows 10/11 x64 test target and Subnautica 2 install layouts: Steam/Epic Win64 and Xbox/Game Pass WinGDK.
 - [x] Define supported PAK/LogicMods and UE4SS package layouts with synthetic test packages.
 - [x] Create repeatable temporary game-folder fixtures so automated tests never need to modify a user's real game.
-- [ ] Document the current data-folder layout and create a versioned settings/library schema plan.
-- [ ] Define recovery expectations for failed imports, installs, updates, removals, and app upgrades.
+- [x] Document the current data-folder layout and create a versioned settings/library schema plan (see DATA-AND-RECOVERY-PLAN.md).
+- [x] Define recovery expectations for failed imports, installs, updates, removals, and app upgrades (see DATA-AND-RECOVERY-PLAN.md).
 - [x] Turn the title-bar handle issue, archive path collisions, interrupted enable/save failure, and package-layout problems into regression tests.
 - [ ] Decide the exact first version of the Spotify feature before committing to its implementation.
 
-**Progress:** Initial platform/layout targets, package destinations, temporary test fixtures, and several regression tests are in place. The versioned data-schema/migration plan and Spotify feature specification remain open.
+**Progress:** Platform/layout targets, package destinations, temporary test fixtures, regression tests, the versioned data-schema/migration plan, and recovery requirements are documented. Spotify's exact first-version scope and real-install verification remain open.
 
 **Exit gate:** the supported formats, install targets, data that must be preserved, and core acceptance tests are written down.
 
