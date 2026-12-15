@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import os
 
 
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
+GA_ROOT = 2
 
 WS_CAPTION = 0x00C00000
 WS_THICKFRAME = 0x00040000
@@ -22,34 +24,54 @@ SWP_FRAMECHANGED = 0x0020
 
 
 def borderless_window_style_values(window_style: int, extended_style: int) -> tuple[int, int]:
-    """Remove the native frame while keeping the window in normal app switching."""
+    """Remove the native caption/frame while keeping a normal Alt+Tab app window."""
     window_style &= ~(WS_CAPTION | WS_THICKFRAME)
     extended_style = (extended_style | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW
     return window_style, extended_style
 
 
+def root_window_handle(root, user32=None) -> int:
+    """Return Tk's actual top-level HWND, not its child client-area HWND."""
+    client_hwnd = int(root.winfo_id())
+    if user32 is None:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+    get_ancestor = user32.GetAncestor
+    get_ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    get_ancestor.restype = wintypes.HWND
+    top_level = get_ancestor(wintypes.HWND(client_hwnd), GA_ROOT)
+    return int(top_level or client_hwnd)
+
+
 def apply_windows_borderless_style(root) -> None:
-    """Apply custom borderless chrome without using Tk's override-redirect mode."""
+    """Apply custom ABYSS chrome to the real Windows top-level window."""
     if os.name != "nt":
         return
 
-    hwnd = root.winfo_id()
-    user32 = ctypes.windll.user32
-    window_style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-    extended_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    hwnd = root_window_handle(root, user32)
+
+    get_long = user32.GetWindowLongW
+    get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+    get_long.restype = wintypes.LONG
+    set_long = user32.SetWindowLongW
+    set_long.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
+    set_long.restype = wintypes.LONG
+    set_pos = user32.SetWindowPos
+    set_pos.argtypes = [
+        wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, wintypes.UINT,
+    ]
+    set_pos.restype = wintypes.BOOL
+
+    window_style = get_long(wintypes.HWND(hwnd), GWL_STYLE)
+    extended_style = get_long(wintypes.HWND(hwnd), GWL_EXSTYLE)
     window_style, extended_style = borderless_window_style_values(
         window_style, extended_style
     )
-
-    user32.SetWindowLongW(hwnd, GWL_STYLE, window_style)
-    user32.SetWindowLongW(hwnd, GWL_EXSTYLE, extended_style)
-    changed = user32.SetWindowPos(
-        hwnd,
-        0,
-        0,
-        0,
-        0,
-        0,
+    set_long(wintypes.HWND(hwnd), GWL_STYLE, window_style)
+    set_long(wintypes.HWND(hwnd), GWL_EXSTYLE, extended_style)
+    changed = set_pos(
+        wintypes.HWND(hwnd), None, 0, 0, 0, 0,
         SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED,
     )
     if not changed:

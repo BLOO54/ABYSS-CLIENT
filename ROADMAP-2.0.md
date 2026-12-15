@@ -1,8 +1,8 @@
 # ABYSS CLIENT 2.0 — Project Roadmap
 
-**Status:** Planning  
+**Status:** Phase 1 foundation implementation completed; Phase 2 is next  
 **Target release:** 2.0.0  
-**Current baseline:** 1.5.6  
+**Current baseline:** 1.5.7  
 **Schedule:** Milestone-based; no release date is promised yet.
 
 ABYSS CLIENT 2.0 is intended to be a major reliability and usability upgrade—not just a visual refresh. The priority is to make mod installation, enabling, disabling, updating, and removing predictable and safe on real Subnautica 2 installations. The Spotify project is a separate major feature track, but it must not be allowed to destabilize the mod manager.
@@ -25,9 +25,9 @@ By the 2.0.0 release, a user should be able to:
 
 **Release principle:** reliability comes before extra features. A flashy interface or Spotify integration does not count as a successful 2.0 if installing and managing mods is still unreliable.
 
-## 2. Current baseline (1.5.6)
+## 2. Current baseline (1.5.7)
 
-These are existing capabilities in the repository. The 2.0 work should harden and improve them rather than assume they do not exist.
+These are existing capabilities in the repository. The 2.0 work should harden and improve them rather than assume they do not exist. Version 1.5.7 adds foundation work: WinGDK path recognition, correct PAK/LogicMods destinations, expanded archive validation, more defensive enable/restore behavior, and a custom title bar fix.
 
 | Area | Current baseline |
 |---|---|
@@ -40,25 +40,27 @@ These are existing capabilities in the repository. The 2.0 work should harden an
 | Mod metadata | Reads optional `abyss-mod.json` metadata |
 | Mod updates | Checks supported GitHub release metadata; this is currently informational and does not automatically download and replace mod packages |
 | ABYSS updates | Has a separate GitHub release updater for the ABYSS executable |
-| Interface | Windows Tkinter application with dashboard, mod library, dependencies, diagnostics, and custom ABYSS styling |
+| Interface | Windows Tkinter application with dashboard, mod library, dependencies, diagnostics, a custom ABYSS title bar, and refreshed styling |
 
 ## 3. Roadmap phases
 
-### Phase 0 — Define the 2.0 foundation
+### Phase 1 — Foundation
 
 **Goal:** agree on what “works” means and establish a safe baseline before larger changes.
 
-- [ ] Write down the supported Windows versions and Subnautica 2 install layouts to test.
-- [ ] Define supported PAK and UE4SS package layouts with real example packages.
-- [ ] Create a repeatable test game-folder fixture so tests never need to modify a user's real game.
+- [x] Define the initial Windows 10/11 x64 test target and Subnautica 2 install layouts: Steam/Epic Win64 and Xbox/Game Pass WinGDK.
+- [x] Define supported PAK/LogicMods and UE4SS package layouts with synthetic test packages.
+- [x] Create repeatable temporary game-folder fixtures so automated tests never need to modify a user's real game.
 - [ ] Document the current data-folder layout and create a versioned settings/library schema plan.
 - [ ] Define recovery expectations for failed imports, installs, updates, removals, and app upgrades.
-- [ ] Turn known bugs and user-reported failures into reproducible test cases.
+- [x] Turn the title-bar handle issue, archive path collisions, interrupted enable/save failure, and package-layout problems into regression tests.
 - [ ] Decide the exact first version of the Spotify feature before committing to its implementation.
+
+**Progress:** Initial platform/layout targets, package destinations, temporary test fixtures, and several regression tests are in place. The versioned data-schema/migration plan and Spotify feature specification remain open.
 
 **Exit gate:** the supported formats, install targets, data that must be preserved, and core acceptance tests are written down.
 
-### Phase 1 — Make the mod engine dependable
+### Phase 2 — Mod System 2.0: dependable core
 
 **Priority: Critical**
 
@@ -77,7 +79,7 @@ These are existing capabilities in the repository. The 2.0 work should harden an
 
 **Exit gate:** integration tests prove that successful operations reach the expected state and failed operations leave the game folder and ABYSS library recoverable.
 
-### Phase 2 — Complete mod management
+#### Phase 2B — Complete mod management
 
 **Priority: Critical**
 

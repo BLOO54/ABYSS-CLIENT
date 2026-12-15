@@ -39,13 +39,14 @@ from abyss_core import (
 # standard Windows Python installer, so no pip packages are required.
 
 COLORS = {
-    "bg": "#050B14", "chrome": "#071522", "sidebar": "#081827",
-    "panel": "#0B1D2D", "panel2": "#10283A", "panel3": "#173B52",
-    "line": "#1C4054", "line_bright": "#25647A",
-    "text": "#F0FAFF", "muted": "#A0BDCE", "dim": "#648499",
-    "accent": "#39DCE8", "accent_hover": "#83F0F4", "accent_ink": "#03151C",
-    "blue": "#69AFFF", "green": "#6BE7B7", "yellow": "#FFC76B", "red": "#FF718D",
-    "hero": "#09283B", "hero_line": "#1E5A70", "input": "#071522",
+    # Deep-ocean surfaces with softer contrast; the existing ABYSS mark is unchanged.
+    "bg": "#06111B", "chrome": "#081A26", "sidebar": "#091C29",
+    "panel": "#0D2230", "panel2": "#112C3C", "panel3": "#183B4D",
+    "line": "#17394A", "line_bright": "#286174",
+    "text": "#EAF8FA", "muted": "#9AB9C5", "dim": "#668695",
+    "accent": "#42D8DE", "accent_hover": "#88EDF0", "accent_ink": "#062329",
+    "blue": "#79B9F7", "green": "#76DDB8", "yellow": "#EBC477", "red": "#F0788F",
+    "hero": "#0B2A3A", "hero_line": "#22566B", "input": "#081A26",
 }
 
 
@@ -290,17 +291,60 @@ class AbyssClient:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("Abyss.Treeview", background=COLORS["panel"],
-                        fieldbackground=COLORS["panel"], foreground=COLORS["text"],
-                        borderwidth=0, relief="flat", rowheight=42, font=(FONT, 10))
-        style.configure("Abyss.Treeview.Heading", background=COLORS["panel2"],
-                        foreground=COLORS["dim"], relief="flat", borderwidth=0,
-                        font=(FONT, 8, "bold"), padding=(12, 13))
-        style.map("Abyss.Treeview", background=[("selected", COLORS["panel3"])],
-                  foreground=[("selected", COLORS["text"])])
-        style.configure("Abyss.Vertical.TScrollbar", background=COLORS["panel2"],
-                        troughcolor=COLORS["bg"], bordercolor=COLORS["bg"],
-                        arrowcolor=COLORS["muted"], relief="flat")
+
+        style.configure(
+            "Abyss.Treeview",
+            background=COLORS["panel"],
+            fieldbackground=COLORS["panel"],
+            foreground=COLORS["text"],
+            borderwidth=0,
+            relief="flat",
+            rowheight=42,
+            font=(FONT, 10),
+            padding=(8, 6),
+        )
+        style.configure(
+            "Abyss.Treeview.Heading",
+            background=COLORS["panel2"],
+            foreground=COLORS["dim"],
+            relief="flat",
+            borderwidth=0,
+            font=(FONT, 8, "bold"),
+            padding=(12, 13),
+        )
+        style.map(
+            "Abyss.Treeview",
+            background=[("selected", COLORS["panel3"])],
+            foreground=[("selected", COLORS["text"])],
+        )
+        style.configure(
+            "Abyss.TCombobox",
+            fieldbackground=COLORS["input"],
+            background=COLORS["panel2"],
+            foreground=COLORS["text"],
+            arrowcolor=COLORS["accent"],
+            bordercolor=COLORS["line"],
+            lightcolor=COLORS["line"],
+            darkcolor=COLORS["line"],
+            padding=(9, 7),
+        )
+        style.map(
+            "Abyss.TCombobox",
+            fieldbackground=[("readonly", COLORS["input"])],
+            foreground=[("readonly", COLORS["text"])],
+            selectbackground=[("readonly", COLORS["panel3"])],
+            selectforeground=[("readonly", COLORS["text"])],
+        )
+        style.configure(
+            "Abyss.Vertical.TScrollbar",
+            background=COLORS["panel2"],
+            troughcolor=COLORS["bg"],
+            bordercolor=COLORS["bg"],
+            arrowcolor=COLORS["muted"],
+            relief="flat",
+            width=11,
+        )
+
 
     def _build_shell(self):
         outer = tk.Frame(self.root, bg=COLORS["bg"],
@@ -341,12 +385,19 @@ class AbyssClient:
                 self.sidebar, text=f"  {glyph}     {label}", anchor="w",
                 command=lambda page=key: self.show_page(page),
                 bg=COLORS["panel2"] if active else COLORS["sidebar"],
-                fg=COLORS["text"] if active else COLORS["muted"],
+                fg=COLORS["accent"] if active else COLORS["muted"],
                 activebackground=COLORS["panel3"], activeforeground=COLORS["text"],
-                relief="flat", bd=0, padx=15, pady=15, font=(FONT, 10, "bold"),
-                cursor="hand2", highlightthickness=1 if active else 0,
-                highlightbackground=COLORS["accent"] if active else COLORS["sidebar"],
+                relief="flat", bd=0, padx=16, pady=14, font=(FONT, 10, "bold"),
+                cursor="hand2", highlightthickness=1,
+                highlightbackground=COLORS["panel2"] if active else COLORS["sidebar"],
+                overrelief="flat",
             )
+            button.bind("<Enter>", lambda _event, item=button, nav_key=key: item.configure(
+                bg=COLORS["panel2"] if nav_key != self.current_page else COLORS["panel3"]
+            ))
+            button.bind("<Leave>", lambda _event, item=button, nav_key=key: item.configure(
+                bg=COLORS["panel2"] if nav_key == self.current_page else COLORS["sidebar"]
+            ))
             button.pack(fill="x", padx=12, pady=4)
             self.nav_buttons[key] = button
 
@@ -547,11 +598,11 @@ class AbyssClient:
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BLOO54.ABYSSCLIENT")
-            # Keep a regular activatable window for Alt+Tab/task switching, but remove
-            # the native caption and borders so the custom ABYSS title bar stays visible.
+            # Remove the frame from the real top-level HWND; Tk's winfo_id() is
+            # its client child on Windows, so abyss_window resolves GA_ROOT.
             apply_windows_borderless_style(self.root)
-        except Exception:
-            pass
+        except Exception as exc:
+            self._log(f"Windows custom title bar could not be applied: {exc}")
 
     def _on_root_map(self, _event=None):
         self.root.after(120, self._apply_windows_window_style)
@@ -559,22 +610,34 @@ class AbyssClient:
     def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
         if primary:
             bg, fg, active = COLORS["accent"], COLORS["accent_ink"], COLORS["accent_hover"]
+            border = COLORS["accent"]
         elif secondary:
             bg, fg, active = COLORS["panel2"], COLORS["text"], COLORS["panel3"]
+            border = COLORS["line"]
         else:
             bg, fg, active = COLORS["panel"], COLORS["muted"], COLORS["panel2"]
-        return tk.Button(
+            border = COLORS["line"]
+        button = tk.Button(
             parent, text=text, command=command, bg=bg, fg=fg,
             activebackground=active, activeforeground=fg, relief="flat", bd=0,
             padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"),
-            highlightthickness=0,
+            highlightthickness=1, highlightbackground=border, highlightcolor=COLORS["accent"],
+            overrelief="flat",
         )
+        button.bind("<Enter>", lambda _event: button.configure(bg=active))
+        button.bind("<Leave>", lambda _event: button.configure(bg=bg))
+        return button
+
 
     def _label(self, parent, text, size=10, color=None, bold=False, **kwargs):
         return tk.Label(parent, text=text, bg=kwargs.pop("bg", COLORS["panel"]), fg=color or COLORS["text"], font=(FONT, size, "bold" if bold else "normal"), **kwargs)
 
     def _card(self, parent, padx=18, pady=16):
-        frame = tk.Frame(parent, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1, bd=0)
+        # Low-contrast outlines and generous internal spacing soften the old boxy panels.
+        frame = tk.Frame(
+            parent, bg=COLORS["panel"], highlightbackground=COLORS["line"],
+            highlightthickness=1, bd=0,
+        )
         frame.configure(padx=padx, pady=pady)
         return frame
 
@@ -603,9 +666,11 @@ class AbyssClient:
         self.selected_mod_id = None
         for key, button in self.nav_buttons.items():
             if key == page:
-                button.configure(bg=COLORS["panel2"], fg=COLORS["text"], highlightthickness=1, highlightbackground=COLORS["accent"])
+                button.configure(bg=COLORS["panel2"], fg=COLORS["accent"],
+                                 highlightthickness=1, highlightbackground=COLORS["panel2"])
             else:
-                button.configure(bg=COLORS["sidebar"], fg=COLORS["muted"], highlightthickness=0, highlightbackground=COLORS["sidebar"])
+                button.configure(bg=COLORS["sidebar"], fg=COLORS["muted"],
+                                 highlightthickness=1, highlightbackground=COLORS["sidebar"])
         titles = {
             "dashboard": ("Overview", "Your Subnautica 2 mod setup, at a glance."),
             "mods": ("My Mods", "Install, enable, disable, and safely remove your mods."),
@@ -744,7 +809,7 @@ class AbyssClient:
         filter_box = ttk.Combobox(
             filters, textvariable=self.mod_filter_var, state="readonly",
             values=("All", "Enabled", "Disabled", "External", "Conflicts", "PAK", "UE4SS"),
-            width=17,
+            width=17, style="Abyss.TCombobox",
         )
         filter_box.pack(side="left")
         filter_box.bind("<<ComboboxSelected>>", lambda _event: self._populate_mods())
@@ -1068,12 +1133,13 @@ class AbyssClient:
         installed = ue4ss_state == "Installed"
         state_color = COLORS["green"] if installed else COLORS["red"] if ue4ss_state == "Partial install" else COLORS["yellow"]
         self._label(ue4ss, ue4ss_state, 19, state_color, True).pack(anchor="w", pady=(13, 3))
-        self._label(ue4ss, "Needed for UE4SS Lua and DLL mods. Not needed for PAK-only mods.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
-        self._label(ue4ss, "Use the Subnautica 2-specific UE4SS package from Nexus Mods. The generic GitHub build is not compatible.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
+        self._label(ue4ss, "UE4SS is required by most gameplay mods, including script/DLL mods and Blueprint mods installed under LogicMods. Simple asset-only PAK/IO Store mods may not need it; check each mod's requirements.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
+        self._label(ue4ss, "For playing, choose the non-DEV UE4SS package. The linked Subnautica 2 build is for the stable game branch and does not work on the Experimental branch.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
+        self._label(ue4ss, f"Install target detected by ABYSS: {self.manager.game.win64 if self.manager.game else 'Game folder not set'}", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(0, 12))
         row = tk.Frame(ue4ss, bg=COLORS["panel"])
         row.pack(fill="x")
-        self._button(row, "OPEN DOWNLOAD PAGE  ↗", lambda: webbrowser.open(UE4SS_NEXUS_URL), primary=True, padx=12, pady=10).pack(side="left")
-        self._button(row, "UPDATE PACKAGE" if installed else "INSTALL DOWNLOADED ZIP", self.install_ue4ss_dialog, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
+        self._button(row, "DOWNLOAD UE4SS  ↗", lambda: webbrowser.open(UE4SS_NEXUS_URL), primary=True, padx=12, pady=10).pack(side="left")
+        self._button(row, "UPDATE UE4SS" if installed else "INSTALL UE4SS PACKAGE", self.install_ue4ss_dialog, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
         if installed:
             self._button(ue4ss, "UNINSTALL UE4SS", self.uninstall_ue4ss, secondary=True, padx=12, pady=8).pack(anchor="w", pady=(12, 0))
         self._label(ue4ss, "Package updates preserve the original-game backups from the first install. ABYSS verifies those backups before restoring them.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(13, 0))
@@ -1083,8 +1149,8 @@ class AbyssClient:
         self._label(seven, "02  /  ARCHIVE SUPPORT", 8, COLORS["accent"], True).pack(anchor="w")
         seven_installed = self.manager.seven_zip_installed()
         self._label(seven, "7-Zip installed" if seven_installed else "7-Zip optional", 19, COLORS["green"] if seven_installed else COLORS["text"], True).pack(anchor="w", pady=(13, 3))
-        self._label(seven, "ABYSS can open ZIP files without extra software. 7-Zip adds support for .7z and .rar mod archives.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
-        self._label(seven, "You can keep using ZIP downloads and skip 7-Zip entirely.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(12, 15))
+        self._label(seven, "Optional archive helper — ABYSS opens ZIP files by itself. 7-Zip adds support for .7z and .rar archives.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
+        self._label(seven, "7-Zip is not a Subnautica 2 mod-loader dependency. Skip it if your mods are ZIP files.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(12, 15))
         row2 = tk.Frame(seven, bg=COLORS["panel"])
         row2.pack(fill="x")
         self._button(row2, "OPEN 7-ZIP WEBSITE  ↗", lambda: webbrowser.open(SEVEN_ZIP_URL), secondary=True, padx=12, pady=10).pack(side="left")
