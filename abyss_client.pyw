@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from abyss_ui import RoundedButton, RoundedPanel
-from abyss_window import apply_windows_borderless_style, begin_windows_window_drag
+from abyss_window import apply_windows_borderless_style, move_windows_window
 
 from abyss_updater import (
     APP_VERSION,
@@ -271,6 +271,7 @@ class AbyssClient:
         self.dialogs = AbyssDialogService(self.root, COLORS, FONT)
         self.update_button: RoundedButton | None = None
         self._window_drag_offset = None
+        self._native_move_failed = False
         self._window_maximized = False
         self._restore_geometry = "1440x920"
         self._resize_state = None
