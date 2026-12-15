@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.5.0"
+        default: "1.5.1"
         type: string
   push:
     branches:
@@ -78,7 +78,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python compile check failed.' }
           python -m unittest discover -s tests -v
 
-      - name: Build Windows executable
+      - name: Build Windows executable and verify its frozen runtime
         shell: pwsh
         run: |
           python -m pip install --upgrade pip pyinstaller pillow
@@ -88,22 +88,53 @@ jobs:
           $icon = (Resolve-Path -LiteralPath 'build\brand\abyss_icon.ico').Path
           $runtimeIcon = (Resolve-Path -LiteralPath 'build\brand\abyss_runtime_icon.png').Path
           $entry = (Resolve-Path -LiteralPath '.\abyss_client.pyw').Path
-          python -m PyInstaller `
-            --noconfirm `
-            --clean `
-            --onefile `
-            --windowed `
-            --name ABYSS `
-            --icon $icon `
-            --add-data "$icon;." `
-            --add-data "$runtimeIcon;." `
-            --distpath dist `
-            --workpath build/work `
-            --specpath build/spec `
-            $entry
+          $pythonBase = (python -c "import sys; print(sys.base_prefix)").Trim()
+          $runtimeSearchRoots = @($pythonBase, (Join-Path $env:WINDIR 'System32'))
+          $runtimeDllNames = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll')
+          $runtimeDlls = @()
+          foreach ($dllName in $runtimeDllNames) {
+            $foundDll = $null
+            foreach ($searchRoot in $runtimeSearchRoots) {
+              $candidate = Join-Path $searchRoot $dllName
+              if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $foundDll = (Resolve-Path -LiteralPath $candidate).Path
+                break
+              }
+            }
+            if ($foundDll) {
+              $runtimeDlls += $foundDll
+              Write-Host "Bundling runtime library: $dllName"
+            } elseif ($dllName -eq 'vcruntime140.dll') {
+              throw 'The required Microsoft Visual C++ runtime (vcruntime140.dll) was not found.'
+            }
+          }
+          $pyinstallerArgs = @(
+            '--noconfirm',
+            '--clean',
+            '--onefile',
+            '--windowed',
+            '--noupx',
+            '--name', 'ABYSS',
+            '--icon', $icon,
+            '--add-data', "$icon;.",
+            '--add-data', "$runtimeIcon;.",
+            '--distpath', 'dist',
+            '--workpath', 'build/work',
+            '--specpath', 'build/spec'
+          )
+          foreach ($runtimeDll in $runtimeDlls) {
+            $pyinstallerArgs += @('--add-binary', "$runtimeDll;.")
+          }
+          $pyinstallerArgs += $entry
+          python -m PyInstaller @pyinstallerArgs
           if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
           if (-not (Test-Path -LiteralPath 'dist\ABYSS.exe' -PathType Leaf)) {
             throw 'Build completed without producing dist\ABYSS.exe.'
+          }
+          Write-Host 'Running frozen application runtime smoke test...'
+          & '.\dist\ABYSS.exe' --abyss-runtime-smoke-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "Frozen ABYSS runtime failed startup verification (exit code $LASTEXITCODE)."
           }
       - name: Generate SHA-256 checksum
         shell: pwsh

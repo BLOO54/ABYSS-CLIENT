@@ -257,6 +257,7 @@ class AbyssClient:
         self.root.bind_all("<ButtonRelease-1>", self._end_window_resize, add="+")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(160, self._apply_windows_taskbar_style)
+        self.root.after(700, self._write_startup_ready_marker)
 
     def _configure_styles(self):
         style = ttk.Style(self.root)
@@ -1415,6 +1416,23 @@ class AbyssClient:
             self.dialogs.showwarning("Cleanup stopped for safety", str(exc), parent=self.root)
             self.show_page("diagnostics")
 
+    def _write_startup_ready_marker(self):
+        """Tell the updater that the frozen app passed Python and UI initialization."""
+        if not getattr(sys, "frozen", False):
+            return
+        try:
+            updates_dir = self.manager.data_dir / "Updates"
+            updates_dir.mkdir(parents=True, exist_ok=True)
+            marker = updates_dir / "startup-ok.txt"
+            temporary = updates_dir / "startup-ok.txt.tmp"
+            temporary.write_text(
+                f"ABYSS CLIENT {APP_VERSION}\nPID={os.getpid()}\n",
+                encoding="utf-8",
+            )
+            temporary.replace(marker)
+        except OSError as exc:
+            self._log(f"Could not write updater startup marker: {exc}")
+
     def on_close(self):
         try:
             self.manager.save()
@@ -1431,5 +1449,26 @@ def shutil_which(command: str):
     return shutil.which(command)
 
 
+def _run_packaged_runtime_smoke_test() -> int:
+    """Exercise the frozen Python/Tk runtime without opening the full UI."""
+    if not getattr(sys, "frozen", False):
+        return 2
+    bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    required_assets = ("abyss_icon.ico", "abyss_runtime_icon.png", "vcruntime140.dll")
+    if any(not (bundle_dir / name).is_file() for name in required_assets):
+        return 3
+    try:
+        import ctypes
+        if os.name == "nt":
+            ctypes.WinDLL(str(bundle_dir / "vcruntime140.dll"))
+        interpreter = tk.Tcl()
+        interpreter.eval("info patchlevel")
+    except Exception:
+        return 4
+    return 0
+
+
 if __name__ == "__main__":
+    if "--abyss-runtime-smoke-test" in sys.argv[1:]:
+        raise SystemExit(_run_packaged_runtime_smoke_test())
     AbyssClient().run()

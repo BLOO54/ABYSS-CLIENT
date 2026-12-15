@@ -372,6 +372,124 @@ def _resolve_update_paths(downloaded_exe: Path, current_exe: Path, data_dir: Pat
     return target, source
 
 
+def _build_update_installer_script(
+    target_exe: Path,
+    new_exe: Path,
+    staged_exe: Path,
+    backup_exe: Path,
+    log_path: Path,
+    helper_ready_marker: Path,
+    startup_ready_marker: Path,
+    old_process_id: int,
+    startup_timeout_seconds: int = 40,
+) -> str:
+    """Build a PowerShell handoff that rolls back unless the new UI signals ready."""
+    target_dir = target_exe.parent
+    return f"""$ErrorActionPreference = 'Stop'
+$TargetExe = {_powershell_literal(str(target_exe))}
+$NewExe = {_powershell_literal(str(new_exe))}
+$StagedExe = {_powershell_literal(str(staged_exe))}
+$BackupExe = {_powershell_literal(str(backup_exe))}
+$TargetDirectory = {_powershell_literal(str(target_dir))}
+$LogPath = {_powershell_literal(str(log_path))}
+$HelperReadyMarker = {_powershell_literal(str(helper_ready_marker))}
+$StartupReadyMarker = {_powershell_literal(str(startup_ready_marker))}
+$OldProcessId = {int(old_process_id)}
+$StartupTimeoutSeconds = {int(startup_timeout_seconds)}
+
+function Write-UpdateLog([string]$Message) {{
+    Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format o) + '  ' + $Message)
+}}
+
+$MovedOld = $false
+$NewProcess = $null
+try {{
+    Set-Content -LiteralPath $HelperReadyMarker -Value 'started' -Encoding ascii
+    Write-UpdateLog 'Installer helper started; waiting for the old ABYSS process to close.'
+    $Deadline = (Get-Date).AddMinutes(2)
+    while (Get-Process -Id $OldProcessId -ErrorAction SilentlyContinue) {{
+        if ((Get-Date) -ge $Deadline) {{
+            throw 'ABYSS did not close in time.'
+        }}
+        Start-Sleep -Milliseconds 400
+    }}
+
+    if (-not (Test-Path -LiteralPath $NewExe -PathType Leaf)) {{
+        throw "The downloaded update file is missing: $NewExe"
+    }}
+    if (-not (Test-Path -LiteralPath $TargetDirectory -PathType Container)) {{
+        throw "The application folder is missing: $TargetDirectory"
+    }}
+
+    # Stage beside the running app so replacement remains on the same volume.
+    Copy-Item -LiteralPath $NewExe -Destination $StagedExe -Force
+    $DownloadedLength = (Get-Item -LiteralPath $NewExe).Length
+    $StagedLength = (Get-Item -LiteralPath $StagedExe).Length
+    if ($DownloadedLength -ne $StagedLength) {{
+        throw 'The staged update size did not match the downloaded file.'
+    }}
+    $DownloadedHash = (Get-FileHash -LiteralPath $NewExe -Algorithm SHA256).Hash
+    $StagedHash = (Get-FileHash -LiteralPath $StagedExe -Algorithm SHA256).Hash
+    if ($DownloadedHash -ne $StagedHash) {{
+        throw 'The staged update failed its SHA-256 verification.'
+    }}
+
+    # Clear a marker from any earlier successful app launch.
+    Remove-Item -LiteralPath $StartupReadyMarker -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $BackupExe) {{
+        Remove-Item -LiteralPath $BackupExe -Force
+    }}
+    Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force
+    $MovedOld = $true
+    Move-Item -LiteralPath $StagedExe -Destination $TargetExe -Force
+
+    Write-UpdateLog 'New ABYSS executable installed; waiting for its startup-ready signal.'
+    $NewProcess = Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDirectory -PassThru
+    $StartupDeadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
+    while (-not (Test-Path -LiteralPath $StartupReadyMarker -PathType Leaf)) {{
+        $NewProcess.Refresh()
+        if ($NewProcess.HasExited) {{
+            throw "The new ABYSS process exited before startup completed (exit code $($NewProcess.ExitCode))."
+        }}
+        if ((Get-Date) -ge $StartupDeadline) {{
+            throw "The new ABYSS build did not confirm startup within $StartupTimeoutSeconds seconds."
+        }}
+        Start-Sleep -Milliseconds 300
+    }}
+    Write-UpdateLog 'New ABYSS build confirmed that Python loaded and the UI initialized.'
+    Write-UpdateLog 'Update handoff completed successfully.'
+}} catch {{
+    Write-UpdateLog ('Update failed: ' + $_.Exception.Message)
+    if ($MovedOld -and (Test-Path -LiteralPath $BackupExe -PathType Leaf)) {{
+        try {{
+            # Close the failed new process tree before restoring the previous EXE.
+            if ($NewProcess) {{
+                try {{
+                    $NewProcess.Refresh()
+                    if (-not $NewProcess.HasExited) {{
+                        $Taskkill = Join-Path $env:SystemRoot 'System32\\taskkill.exe'
+                        & $Taskkill /PID $NewProcess.Id /T /F *> $null
+                        Start-Sleep -Milliseconds 800
+                    }}
+                }} catch {{
+                    Write-UpdateLog ('Could not stop the failed new process cleanly: ' + $_.Exception.Message)
+                }}
+            }}
+            if (Test-Path -LiteralPath $TargetExe) {{
+                Remove-Item -LiteralPath $TargetExe -Force
+            }}
+            Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force
+            Write-UpdateLog 'The previous executable was restored.'
+            Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDirectory
+            Write-UpdateLog 'The previous ABYSS version was relaunched.'
+        }} catch {{
+            Write-UpdateLog ('Could not automatically restore/relaunch the previous executable: ' + $_.Exception.Message)
+        }}
+    }}
+    exit 1
+}}
+"""
+
 def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -> None:
     """Launch and verify a detached Windows helper before closing the app."""
     if os.name != "nt":
@@ -392,71 +510,17 @@ def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -
     ready_marker.unlink(missing_ok=True)
     launcher_log.write_text("ABYSS updater: starting Windows installer helper.\n", encoding="utf-8")
 
-    script = f"""$ErrorActionPreference = 'Stop'
-$TargetExe = {_powershell_literal(str(target))}
-$NewExe = {_powershell_literal(str(source))}
-$StagedExe = {_powershell_literal(str(staged))}
-$BackupExe = {_powershell_literal(str(backup))}
-$LogPath = {_powershell_literal(str(log_path))}
-$ReadyMarker = {_powershell_literal(str(ready_marker))}
-$OldProcessId = {os.getpid()}
-
-function Write-UpdateLog([string]$Message) {{
-    Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format o) + '  ' + $Message)
-}}
-
-$MovedOld = $false
-try {{
-    Set-Content -LiteralPath $ReadyMarker -Value 'started' -Encoding ascii
-    Write-UpdateLog 'Installer helper started; waiting for ABYSS to close.'
-    $Deadline = (Get-Date).AddMinutes(2)
-    while (Get-Process -Id $OldProcessId -ErrorAction SilentlyContinue) {{
-        if ((Get-Date) -ge $Deadline) {{
-            throw 'ABYSS did not close in time.'
-        }}
-        Start-Sleep -Milliseconds 400
-    }}
-    if (-not (Test-Path -LiteralPath $NewExe -PathType Leaf)) {{
-        throw "The downloaded update file is missing: $NewExe"
-    }}
-    if (-not (Test-Path -LiteralPath (Split-Path -Parent $TargetExe) -PathType Container)) {{
-        throw "The application folder is missing: $(Split-Path -Parent $TargetExe)"
-    }}
-
-    # Stage beside the running app so final replacement stays on the same volume.
-    Copy-Item -LiteralPath $NewExe -Destination $StagedExe -Force
-    $DownloadedLength = (Get-Item -LiteralPath $NewExe).Length
-    $StagedLength = (Get-Item -LiteralPath $StagedExe).Length
-    if ($DownloadedLength -ne $StagedLength) {{
-        throw 'The staged update size did not match the downloaded file.'
-    }}
-    $DownloadedHash = (Get-FileHash -LiteralPath $NewExe -Algorithm SHA256).Hash
-    $StagedHash = (Get-FileHash -LiteralPath $StagedExe -Algorithm SHA256).Hash
-    if ($DownloadedHash -ne $StagedHash) {{
-        throw 'The staged update failed its SHA-256 verification.'
-    }}
-
-    if (Test-Path -LiteralPath $BackupExe) {{ Remove-Item -LiteralPath $BackupExe -Force }}
-    Move-Item -LiteralPath $TargetExe -Destination $BackupExe -Force
-    $MovedOld = $true
-    Move-Item -LiteralPath $StagedExe -Destination $TargetExe -Force
-    Write-UpdateLog 'New ABYSS executable installed; launching it.'
-    Start-Process -FilePath $TargetExe
-    Write-UpdateLog 'Update handoff completed.'
-}} catch {{
-    Write-UpdateLog ('Update failed: ' + $_.Exception.Message)
-    if ($MovedOld -and (Test-Path -LiteralPath $BackupExe)) {{
-        try {{
-            if (Test-Path -LiteralPath $TargetExe) {{ Remove-Item -LiteralPath $TargetExe -Force }}
-            Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force
-            Write-UpdateLog 'The previous executable was restored.'
-        }} catch {{
-            Write-UpdateLog ('Could not automatically restore the previous executable: ' + $_.Exception.Message)
-        }}
-    }}
-    exit 1
-}}
-"""
+    startup_ready_marker = script_dir / "startup-ok.txt"
+    script = _build_update_installer_script(
+        target_exe=target,
+        new_exe=source,
+        staged_exe=staged,
+        backup_exe=backup,
+        log_path=log_path,
+        helper_ready_marker=ready_marker,
+        startup_ready_marker=startup_ready_marker,
+        old_process_id=os.getpid(),
+    )
 
     script_path.write_text(script, encoding="utf-8")
 

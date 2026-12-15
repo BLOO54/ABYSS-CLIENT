@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from abyss_updater import (
     UpdateError,
+    _build_update_installer_script,
     _checksum_from_text,
     _powershell_literal,
     _resolve_update_paths,
@@ -95,6 +96,43 @@ class UpdatePathTests(unittest.TestCase):
                 )
             self.assertIn("Running ABYSS executable not found", str(caught.exception))
             self.assertIn("Downloaded update not found", str(caught.exception))
+
+
+class UpdateStartupRollbackTests(unittest.TestCase):
+    def test_installer_waits_for_startup_marker_before_accepting_update(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = _build_update_installer_script(
+                target_exe=root / "ABYSS.exe",
+                new_exe=root / "Updates" / "new.exe",
+                staged_exe=root / "ABYSS.update-staging.exe",
+                backup_exe=root / "ABYSS.exe.previous",
+                log_path=root / "Updates" / "install.log",
+                helper_ready_marker=root / "Updates" / "install-started.txt",
+                startup_ready_marker=root / "Updates" / "startup-ok.txt",
+                old_process_id=1234,
+            )
+        self.assertIn("startup-ok.txt", script)
+        self.assertIn("StartupDeadline", script)
+        self.assertIn("NewProcess.HasExited", script)
+        self.assertIn("WorkingDirectory", script)
+
+    def test_installer_restores_and_relaunches_old_executable_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = _build_update_installer_script(
+                root / "ABYSS.exe",
+                root / "new.exe",
+                root / "staged.exe",
+                root / "ABYSS.exe.previous",
+                root / "install.log",
+                root / "helper-ready.txt",
+                root / "startup-ok.txt",
+                4567,
+            )
+        self.assertIn("Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force", script)
+        self.assertIn("The previous ABYSS version was relaunched.", script)
+        self.assertIn("taskkill.exe", script)
 
 
 class ReleaseParsingTests(unittest.TestCase):

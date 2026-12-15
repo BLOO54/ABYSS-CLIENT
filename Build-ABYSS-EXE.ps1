@@ -77,7 +77,7 @@ try {
         throw 'PyInstaller could not be installed. Check your internet connection, then try again. The full error is in ABYSS-Build.log.'
     }
 
-    Write-Host '[3/4] Building ABYSS.exe...' -ForegroundColor Cyan
+    Write-Host '[3/5] Building ABYSS.exe with bundled runtime libraries...' -ForegroundColor Cyan
     if (-not (Test-Path -LiteralPath $BrandScriptPath -PathType Leaf)) {
         throw "The ABYSS icon generator is missing: $BrandScriptPath"
     }
@@ -86,20 +86,49 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IconPath -PathType Leaf) -or -not (Test-Path -LiteralPath $RuntimeIconPath -PathType Leaf)) {
         throw 'The ABYSS brand asset generator failed.'
     }
+
+    # Include the Microsoft runtime DLLs that python311.dll and native extensions may need.
+    $PythonBase = (& $VenvPython -c "import sys; print(sys.base_prefix)").Trim()
+    $RuntimeSearchRoots = @($PythonBase, (Join-Path $env:WINDIR 'System32'))
+    $RuntimeDllNames = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll')
+    $RuntimeDlls = @()
+    foreach ($DllName in $RuntimeDllNames) {
+        $FoundDll = $null
+        foreach ($SearchRoot in $RuntimeSearchRoots) {
+            $Candidate = Join-Path $SearchRoot $DllName
+            if (Test-Path -LiteralPath $Candidate -PathType Leaf) {
+                $FoundDll = (Resolve-Path -LiteralPath $Candidate).Path
+                break
+            }
+        }
+        if ($FoundDll) {
+            $RuntimeDlls += $FoundDll
+            Write-Host "Bundling runtime library: $DllName"
+        } elseif ($DllName -eq 'vcruntime140.dll') {
+            throw 'The required Microsoft Visual C++ runtime (vcruntime140.dll) was not found.'
+        }
+    }
+
     New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
-    & $VenvPython -m PyInstaller `
-        --noconfirm `
-        --clean `
-        --onefile `
-        --windowed `
-        --name ABYSS `
-        --icon $IconPath `
-        --add-data "$IconPath;." `
-        --add-data "$RuntimeIconPath;." `
-        --distpath $DistRoot `
-        --workpath $WorkRoot `
-        --specpath $SpecRoot `
-        (Join-Path $ProjectRoot 'abyss_client.pyw')
+    $PyInstallerArgs = @(
+        '--noconfirm',
+        '--clean',
+        '--onefile',
+        '--windowed',
+        '--noupx',
+        '--name', 'ABYSS',
+        '--icon', $IconPath,
+        '--add-data', "$IconPath;.",
+        '--add-data', "$RuntimeIconPath;.",
+        '--distpath', $DistRoot,
+        '--workpath', $WorkRoot,
+        '--specpath', $SpecRoot
+    )
+    foreach ($RuntimeDll in $RuntimeDlls) {
+        $PyInstallerArgs += @('--add-binary', "$RuntimeDll;.")
+    }
+    $PyInstallerArgs += (Join-Path $ProjectRoot 'abyss_client.pyw')
+    & $VenvPython -m PyInstaller @PyInstallerArgs
     if ($LASTEXITCODE -ne 0) {
         throw 'PyInstaller reported a build error. The full error is in ABYSS-Build.log.'
     }
@@ -109,8 +138,14 @@ try {
         throw 'The build command finished, but dist\ABYSS.exe was not created.'
     }
 
+    Write-Host '[4/5] Running the frozen EXE startup test...' -ForegroundColor Cyan
+    & $ExePath --abyss-runtime-smoke-test
+    if ($LASTEXITCODE -ne 0) {
+        throw "The packaged ABYSS runtime failed its startup test (exit code $LASTEXITCODE). No release should be made."
+    }
+
     $ExeSizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
-    Write-Host '[4/4] Build complete.' -ForegroundColor Green
+    Write-Host '[5/5] Build and startup verification complete.' -ForegroundColor Green
     Write-Host ''
     Write-Host "EXE created: $ExePath" -ForegroundColor Green
     Write-Host "File size:   $ExeSizeMB MB"
