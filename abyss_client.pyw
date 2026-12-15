@@ -870,10 +870,12 @@ class AbyssClient:
             padx=15,
             pady=9,
         ).pack(side="left")
+        folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
+        folder_action = self.open_game_folder if has_game_folder else self.choose_game_folder
         self._button(
             launch_actions,
-            "OPEN GAME FOLDER",
-            self.open_game_folder,
+            folder_action_label,
+            folder_action,
             secondary=True,
             padx=12,
             pady=9,
