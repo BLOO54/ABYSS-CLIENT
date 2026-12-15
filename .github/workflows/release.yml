@@ -137,10 +137,9 @@ jobs:
           if (-not (Test-Path -LiteralPath 'dist\ABYSS.exe' -PathType Leaf)) {
             throw 'Build completed without producing dist\ABYSS.exe.'
           }
-          Write-Host 'Embedding the ABYSS artwork as the EXE main icon...'
-          python embed_exe_icon.py --exe 'dist\ABYSS.exe' --icon $icon
-          if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
-          Write-Host 'Verifying one-file package contents and size...'
+          # PyInstaller's --icon option embeds the EXE icon. Avoid rewriting PE resources
+          # afterwards, because that can strip the appended one-file Python archive.
+          Write-Host 'Verifying one-file package contents...'
           python verify_exe_package.py --exe 'dist\ABYSS.exe'
           if ($LASTEXITCODE -ne 0) {
             throw 'The ABYSS EXE is missing its bundled Python/Tk runtime or app assets.'
