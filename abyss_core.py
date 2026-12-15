@@ -1252,11 +1252,20 @@ class AbyssManager:
             result.append(("7-Zip", "Installed" if self.seven_zip_installed() else "Optional / missing", "ZIP works without 7-Zip."))
         else:
             result.append(("Game folder", "Found", str(self.game.root)))
-            result.append((
-                "Game executable",
-                "Found" if self.game.executable else "Not found",
-                str(self.game.executable or "Expected Subnautica2.exe in Binaries\\Win64 or WinGDK"),
-            ))
+            if self.game.executable:
+                result.append(("Game executable", "Found", str(self.game.executable)))
+            elif self.game.win64.name.casefold() == "wingdk":
+                result.append((
+                    "Game executable",
+                    "Store-managed",
+                    "Xbox / Game Pass WinGDK layout detected. Launch Subnautica 2 from the Xbox app; ABYSS can still manage mods in this folder.",
+                ))
+            else:
+                result.append((
+                    "Game executable",
+                    "Not found",
+                    "Expected Subnautica2.exe in Binaries\\Win64. Verify the selected Steam/Epic game folder.",
+                ))
             ue4ss_state = self.ue4ss_state()
             ue4ss_details = "UE4SS is only required for script and DLL mods."
             if ue4ss_state == "Partial install":
@@ -1318,6 +1327,11 @@ def launch_game(game: GamePaths) -> None:
     if game.executable and game.executable.is_file():
         subprocess.Popen([str(game.executable)], cwd=str(game.executable.parent))
         return
+    if game.win64.name.casefold() == "wingdk":
+        raise AbyssError(
+            "This Xbox / Game Pass install uses WinGDK. Launch Subnautica 2 from the Xbox app. "
+            "ABYSS can still manage mods in the detected game folder."
+        )
     raise AbyssError("I couldn't find Subnautica2.exe. Verify the game folder in Settings.")
 
 
