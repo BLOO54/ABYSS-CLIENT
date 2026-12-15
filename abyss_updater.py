@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -291,7 +292,7 @@ def _powershell_literal(value: str) -> str:
 
 
 def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -> None:
-    """Start a detached PowerShell helper that replaces and relaunches this EXE."""
+    """Launch and verify a detached Windows helper before closing the app."""
     if os.name != "nt":
         raise UpdateError("One-click EXE replacement is only supported on Windows.")
     if not getattr(sys, "frozen", False):
@@ -309,11 +310,17 @@ def start_self_update(downloaded_exe: Path, current_exe: Path, data_dir: Path) -
     script_path = script_dir / "install-abyss-update.ps1"
     backup = target.with_name(target.name + ".previous")
     log_path = script_dir / "install.log"
+    ready_marker = script_dir / "install-started.txt"
+    launcher_log = script_dir / "install-launcher.log"
+    ready_marker.unlink(missing_ok=True)
+    launcher_log.write_text("ABYSS updater: starting Windows installer helper.\n", encoding="utf-8")
+
     script = f"""$ErrorActionPreference = 'Stop'
 $TargetExe = {_powershell_literal(str(target))}
 $NewExe = {_powershell_literal(str(source))}
 $BackupExe = {_powershell_literal(str(backup))}
 $LogPath = {_powershell_literal(str(log_path))}
+$ReadyMarker = {_powershell_literal(str(ready_marker))}
 $OldProcessId = {os.getpid()}
 
 function Write-UpdateLog([string]$Message) {{
@@ -322,13 +329,14 @@ function Write-UpdateLog([string]$Message) {{
 
 $MovedOld = $false
 try {{
-    Write-UpdateLog 'Waiting for ABYSS to close.'
+    Set-Content -LiteralPath $ReadyMarker -Value 'started' -Encoding ascii
+    Write-UpdateLog 'Installer helper started; waiting for ABYSS to close.'
     $Deadline = (Get-Date).AddMinutes(2)
-    while ((Get-Process -Id $OldProcessId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $Deadline) {{
+    while (Get-Process -Id $OldProcessId -ErrorAction SilentlyContinue) {{
+        if ((Get-Date) -ge $Deadline) {{
+            throw 'ABYSS did not close in time.'
+        }}
         Start-Sleep -Milliseconds 400
-    }}
-    if (Get-Process -Id $OldProcessId -ErrorAction SilentlyContinue) {{
-        throw 'ABYSS did not close in time.'
     }}
     if (-not (Test-Path -LiteralPath $NewExe -PathType Leaf)) {{
         throw 'The downloaded update file is missing.'
@@ -358,19 +366,70 @@ try {{
     exit 1
 }}
 """
+
     script_path.write_text(script, encoding="utf-8")
 
-    creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(
+    powershell = (
+        Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        / "System32"
+        / "WindowsPowerShell"
+        / "v1.0"
+        / "powershell.exe"
+    )
+    if not powershell.is_file():
+        raise UpdateError("Windows PowerShell could not be found, so the update was not started.")
+
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
     )
     try:
-        subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=creation_flags,
-        )
+        with launcher_log.open("ab") as launcher_stream:
+            process = subprocess.Popen(
+                [
+                    str(powershell),
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(script_path),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=launcher_stream,
+                stderr=subprocess.STDOUT,
+                close_fds=True,
+                creationflags=creation_flags,
+                cwd=str(script_dir),
+            )
     except OSError as exc:
         raise UpdateError(f"Couldn't start the Windows update helper: {exc}") from exc
+
+    # Do not close the app until PowerShell has actually begun executing the
+    # script. This catches launch and parse errors while the UI is still open.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if ready_marker.is_file():
+            return
+        if process.poll() is not None:
+            break
+        time.sleep(0.1)
+
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+    details = launcher_log.read_text(encoding="utf-8", errors="replace").strip()
+    if len(details) > 1200:
+        details = details[-1200:]
+    message = (
+        "Windows started the update helper, but it did not initialize. "
+        "ABYSS has been left open and the old app has not been replaced."
+    )
+    if details:
+        message += f"\n\nInstaller details:\n{details}"
+    message += f"\n\nDiagnostic log: {launcher_log}"
+    raise UpdateError(message)
