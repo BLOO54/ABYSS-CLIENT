@@ -1,2 +1,2 @@
 """Build-time ABYSS CLIENT version."""
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.7.3"
