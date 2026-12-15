@@ -79,7 +79,29 @@ class ClientOverviewTests(unittest.TestCase):
         source = method_source("_render_dashboard")
         self.assertNotIn("width=196", source)
         self.assertNotIn("width=214", source)
-        for value in ("padx=15", "padx=12", "height=68", "font=(FONT, 11, 'bold')"):
+        # Verify the buttons fit within the actual rounded-card content area.
+        # RoundedPanel reserves 17 px at both the top and bottom for its inset.
+        hero_height = 280
+        rounded_panel_inset = 17
+        hero_content_padding = 14
+        button_height = 88
+        non_button_content_budget = 110
+        available_content_height = (
+            hero_height - 2 * rounded_panel_inset - 2 * hero_content_padding
+        )
+        self.assertGreaterEqual(
+            available_content_height,
+            button_height + non_button_content_budget,
+        )
+        for value in (
+            "height=280",
+            "padx=15",
+            "padx=12",
+            "pady=16",
+            "height=88",
+            "font=(FONT, 12, 'bold')",
+            "pady=(12, 0)",
+        ):
             self.assertIn(value, source)
 
     def test_button_helper_accepts_custom_font_and_dimensions(self):

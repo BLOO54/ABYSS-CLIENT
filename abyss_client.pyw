@@ -852,7 +852,7 @@ class AbyssClient:
             bg=COLORS["hero"],
             bordercolor=COLORS["hero_line"],
             radius=16,
-            height=236,
+            height=280,
         )
         hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
         hero.grid_propagate(False)
@@ -860,7 +860,7 @@ class AbyssClient:
         hero_left = tk.Frame(hero, bg=COLORS["hero"])
         hero_left.pack(
             side="left", fill="both", expand=True,
-            padx=25, pady=20,
+            padx=25, pady=14,
         )
         self._label(
             hero_left,
@@ -896,16 +896,16 @@ class AbyssClient:
         ).pack(anchor="w", pady=(8, 0))
 
         launch_actions = tk.Frame(hero_left, bg=COLORS["hero"])
-        launch_actions.pack(anchor="w", pady=(15, 0))
+        launch_actions.pack(anchor="w", pady=(12, 0))
         self._button(
             launch_actions,
             "▶  LAUNCH GAME",
             self.launch,
             primary=True,
             padx=15,
-            pady=9,
-            font=(FONT, 11, "bold"),
-            height=68,
+            pady=16,
+            font=(FONT, 12, "bold"),
+            height=88,
         ).pack(side="left")
         folder_action_label = "OPEN GAME FOLDER" if has_game_folder else "SET GAME FOLDER"
         folder_action = self.open_game_folder if has_game_folder else self.choose_game_folder
@@ -915,9 +915,9 @@ class AbyssClient:
             folder_action,
             secondary=True,
             padx=12,
-            pady=9,
-            font=(FONT, 11, "bold"),
-            height=68,
+            pady=16,
+            font=(FONT, 12, "bold"),
+            height=88,
         ).pack(side="left", padx=(8, 0))
 
         if self.hero_image:
