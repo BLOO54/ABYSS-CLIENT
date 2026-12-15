@@ -75,6 +75,17 @@ class ClientOverviewTests(unittest.TestCase):
         ):
             self.assertIn(expression, source)
 
+    def test_overview_game_actions_use_prominent_button_sizing(self):
+        source = method_source("_render_dashboard")
+        for value in ("width=196", "width=214", "height=52", "font=('Segoe UI', 11, 'bold')"):
+            self.assertIn(value, source)
+
+    def test_button_helper_accepts_custom_font_and_dimensions(self):
+        source = method_source("_button")
+        self.assertIn("font=font", source)
+        self.assertIn("width=width", source)
+        self.assertIn("height=height", source)
+
     def test_overview_contains_no_mock_mod_records(self):
         source = method_source("_render_dashboard")
         self.assertNotIn("Inventory QoL", source)
