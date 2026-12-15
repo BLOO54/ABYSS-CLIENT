@@ -687,9 +687,13 @@ class AbyssManager:
 
 
     def _resolve_mod_dest(self, item: dict) -> Path:
-        base = self._target_root(item["target"])
+        raw_base = self._target_root(item["target"])
         relative = safe_relative(item["relative"])
-        base = base.resolve()
+        # Check the raw target and each ancestor before resolve() hides links.
+        for candidate_part in (raw_base, *raw_base.parents):
+            if candidate_part.is_symlink():
+                raise AbyssError(f"ABYSS won't write through a linked mod directory: {candidate_part}")
+        base = raw_base.resolve()
         candidate = base / relative
         # Do not follow any link planted in the game directory, even if the link
         # currently points back inside the target folder.
