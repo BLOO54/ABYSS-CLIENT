@@ -4,13 +4,25 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Stable release version (without the v, for example 1.1.0)"
+        description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.1.0"
+        default: "1.2.0"
         type: string
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    paths:
+      - ".github/workflows/release.yml"
+      - "abyss_version.py"
+      - "abyss_client.pyw"
+      - "abyss_core.py"
+      - "abyss_updater.py"
+      - "abyss_*.png"
+      - "abyss_*.ico"
+      - "Build-ABYSS-EXE.ps1"
+      - "tests/**"
 
 permissions:
   contents: write
@@ -24,7 +36,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
     runs-on: windows-latest
     env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out source
@@ -35,16 +46,27 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Set version from release tag
+      - name: Resolve stable release version
         shell: pwsh
         run: |
-          $tag = $env:RELEASE_TAG
-          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
-            throw "Release version must be stable vMAJOR.MINOR.PATCH, such as v1.1.1. Received: $tag"
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $version = '${{ inputs.version }}'
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $versionSource = Get-Content -LiteralPath 'abyss_version.py' -Raw
+            if ($versionSource -notmatch 'APP_VERSION\s*=\s*["''](\d+\.\d+\.\d+)["'']') {
+              throw 'abyss_version.py must define APP_VERSION as a stable MAJOR.MINOR.PATCH version.'
+            }
+            $version = $Matches[1]
           }
-          $version = $Matches[1]
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release version must be stable MAJOR.MINOR.PATCH, such as 1.2.1. Received: $version"
+          }
+          $tag = "v$version"
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Set-Content -LiteralPath abyss_version.py -Value "APP_VERSION = `"$version`"" -Encoding ascii
-          Write-Host "Building ABYSS CLIENT $version"
+          Write-Host "Building ABYSS CLIENT $version ($tag)"
 
       - name: Run updater tests
         shell: pwsh
@@ -60,6 +82,10 @@ jobs:
             --onefile `
             --windowed `
             --name ABYSS `
+            --icon .\abyss_icon.ico `
+            --add-data ".\abyss_icon.ico;." `
+            --add-data ".\abyss_logo.png;." `
+            --add-data ".\abyss_hero.png;." `
             --distpath dist `
             --workpath build/work `
             --specpath build/spec `

@@ -9,6 +9,9 @@ $BuildRoot = Join-Path $env:TEMP ("ABYSS-Build-" + [guid]::NewGuid().ToString('N
 $VenvRoot = Join-Path $BuildRoot 'venv'
 $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
+$IconPath = Join-Path $ProjectRoot 'abyss_icon.ico'
+$LogoPath = Join-Path $ProjectRoot 'abyss_logo.png'
+$HeroPath = Join-Path $ProjectRoot 'abyss_hero.png'
 $WorkRoot = Join-Path $BuildRoot 'work'
 $SpecRoot = Join-Path $BuildRoot 'spec'
 $BuildSucceeded = $false
@@ -74,6 +77,9 @@ try {
     }
 
     Write-Host '[3/4] Building ABYSS.exe...' -ForegroundColor Cyan
+    foreach ($Asset in @($IconPath, $LogoPath, $HeroPath)) {
+        if (-not (Test-Path -LiteralPath $Asset -PathType Leaf)) { throw "Required app branding asset is missing: $Asset" }
+    }
     New-Item -ItemType Directory -Path $DistRoot -Force | Out-Null
     & $VenvPython -m PyInstaller `
         --noconfirm `
@@ -81,6 +87,10 @@ try {
         --onefile `
         --windowed `
         --name ABYSS `
+        --icon $IconPath `
+        --add-data "$IconPath;." `
+        --add-data "$LogoPath;." `
+        --add-data "$HeroPath;." `
         --distpath $DistRoot `
         --workpath $WorkRoot `
         --specpath $SpecRoot `

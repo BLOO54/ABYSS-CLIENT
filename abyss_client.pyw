@@ -36,33 +36,58 @@ from abyss_core import (
 # standard Windows Python installer, so no pip packages are required.
 
 COLORS = {
-    "bg": "#07131B",
-    "panel": "#0D202B",
-    "panel2": "#102A37",
-    "panel3": "#153746",
-    "line": "#1D4151",
-    "text": "#EAF5F8",
-    "muted": "#91AEB8",
-    "dim": "#66828D",
-    "accent": "#2BC4C7",
-    "accent_hover": "#4BD9D6",
-    "blue": "#58B9E8",
-    "green": "#67D6A2",
-    "yellow": "#F0C674",
-    "red": "#FF7777",
+    # Deep-ocean surfaces with a brighter bioluminescent accent.
+    "bg": "#07111D",
+    "sidebar": "#091726",
+    "panel": "#0E1D2D",
+    "panel2": "#14283D",
+    "panel3": "#1B3852",
+    "line": "#223F58",
+    "text": "#EDF6FF",
+    "muted": "#A1B7CC",
+    "dim": "#6E879D",
+    "accent": "#35D8E6",
+    "accent_hover": "#6CEAF2",
+    "accent_ink": "#06202A",
+    "blue": "#6BAEFF",
+    "green": "#5DE2B5",
+    "yellow": "#F5C875",
+    "red": "#FF7892",
+    "hero": "#0C2942",
+    "hero_line": "#24516C",
+    "input": "#0A1725",
 }
 
+
 FONT = "Segoe UI"
+
+
+def resource_path(relative: str) -> Path:
+    """Resolve bundled assets in source runs and PyInstaller one-file builds."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / relative
 
 
 class AbyssClient:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("ABYSS CLIENT")
-        self.root.geometry("1220x790")
-        self.root.minsize(980, 660)
+        self.root.title("ABYSS CLIENT  |  MOD MANAGER")
+        self.root.geometry("1380x900")
+        self.root.minsize(1120, 740)
         self.root.configure(bg=COLORS["bg"])
         self.root.option_add("*Font", (FONT, 10))
+        self.logo_image = None
+        self.hero_image = None
+        try:
+            self.root.iconbitmap(default=str(resource_path("abyss_icon.ico")))
+        except (tk.TclError, OSError):
+            pass
+        try:
+            self.logo_image = tk.PhotoImage(file=str(resource_path("abyss_logo.png")))
+            self.hero_image = tk.PhotoImage(file=str(resource_path("abyss_hero.png")))
+        except (tk.TclError, OSError):
+            self.logo_image = None
+            self.hero_image = None
 
         self.manager = AbyssManager()
         if not self.manager.game:
@@ -100,47 +125,76 @@ class AbyssClient:
             fieldbackground=COLORS["panel"],
             foreground=COLORS["text"],
             borderwidth=0,
-            rowheight=35,
+            relief="flat",
+            rowheight=40,
             font=(FONT, 10),
         )
         style.configure(
             "Abyss.Treeview.Heading",
             background=COLORS["panel2"],
-            foreground=COLORS["muted"],
+            foreground=COLORS["dim"],
             relief="flat",
+            borderwidth=0,
             font=(FONT, 9, "bold"),
-            padding=(10, 10),
+            padding=(12, 12),
         )
-        style.map("Abyss.Treeview", background=[("selected", COLORS["panel3"])], foreground=[("selected", COLORS["text"])])
-        style.configure("Abyss.Vertical.TScrollbar", background=COLORS["panel2"], troughcolor=COLORS["bg"], bordercolor=COLORS["bg"], arrowcolor=COLORS["muted"])
+        style.map(
+            "Abyss.Treeview",
+            background=[("selected", COLORS["panel3"])],
+            foreground=[("selected", COLORS["text"])],
+        )
+        style.configure(
+            "Abyss.Vertical.TScrollbar",
+            background=COLORS["panel2"],
+            troughcolor=COLORS["bg"],
+            bordercolor=COLORS["bg"],
+            arrowcolor=COLORS["muted"],
+            relief="flat",
+        )
+        style.configure(
+            "Abyss.TEntry",
+            fieldbackground=COLORS["input"],
+            foreground=COLORS["text"],
+            bordercolor=COLORS["line"],
+            lightcolor=COLORS["line"],
+            darkcolor=COLORS["line"],
+            padding=9,
+        )
 
     def _build_shell(self):
         shell = tk.Frame(self.root, bg=COLORS["bg"])
         shell.pack(fill="both", expand=True)
 
-        self.sidebar = tk.Frame(shell, bg="#091923", width=230)
+        # Fixed navigation rail.
+        self.sidebar = tk.Frame(shell, bg=COLORS["sidebar"], width=252)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
 
-        brand = tk.Frame(self.sidebar, bg="#091923")
-        brand.pack(fill="x", padx=22, pady=(25, 28))
-        mark = tk.Canvas(brand, width=38, height=38, bg="#091923", highlightthickness=0)
-        mark.pack(side="left")
-        mark.create_oval(3, 3, 35, 35, outline=COLORS["accent"], width=2)
-        mark.create_arc(8, 9, 30, 29, start=195, extent=150, style="arc", outline=COLORS["blue"], width=2)
-        mark.create_line(19, 6, 19, 32, fill=COLORS["accent"], width=1)
-        brand_text = tk.Frame(brand, bg="#091923")
-        brand_text.pack(side="left", padx=(10, 0))
-        tk.Label(brand_text, text="ABYSS", bg="#091923", fg=COLORS["text"], font=(FONT, 16, "bold")).pack(anchor="w")
-        tk.Label(brand_text, text="MOD CLIENT", bg="#091923", fg=COLORS["accent"], font=(FONT, 8, "bold")).pack(anchor="w")
+        brand = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
+        brand.pack(fill="x", padx=21, pady=(27, 31))
+        if self.logo_image:
+            tk.Label(brand, image=self.logo_image, bg=COLORS["sidebar"]).pack(side="left")
+        else:
+            mark = tk.Canvas(brand, width=48, height=48, bg=COLORS["sidebar"], highlightthickness=0)
+            mark.pack(side="left")
+            mark.create_oval(4, 4, 44, 44, outline=COLORS["accent"], width=2)
+            mark.create_arc(10, 11, 38, 37, start=195, extent=150, style="arc", outline=COLORS["blue"], width=2)
+            mark.create_line(24, 8, 24, 40, fill=COLORS["accent"], width=2)
+        brand_text = tk.Frame(brand, bg=COLORS["sidebar"])
+        brand_text.pack(side="left", padx=(12, 0))
+        tk.Label(brand_text, text="ABYSS", bg=COLORS["sidebar"], fg=COLORS["text"], font=(FONT, 18, "bold")).pack(anchor="w")
+        tk.Label(brand_text, text="MOD MANAGER", bg=COLORS["sidebar"], fg=COLORS["accent"], font=(FONT, 7, "bold")).pack(anchor="w", pady=(1, 0))
 
-        tk.Label(self.sidebar, text="WORKSPACE", bg="#091923", fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=23, pady=(0, 9))
+        tk.Label(
+            self.sidebar, text="WORKSPACE", bg=COLORS["sidebar"], fg=COLORS["dim"],
+            font=(FONT, 8, "bold"),
+        ).pack(anchor="w", padx=23, pady=(0, 10))
         self.nav_buttons: dict[str, tk.Button] = {}
         nav_items = [
             ("dashboard", "◈", "Overview"),
-            ("mods", "▦", "My Mods"),
+            ("mods", "▤", "My Mods"),
             ("dependencies", "⬡", "Dependencies"),
-            ("diagnostics", "⌁", "Diagnostics"),
+            ("diagnostics", "⌁", "Diagnostics & Settings"),
         ]
         for key, glyph, label in nav_items:
             button = tk.Button(
@@ -148,78 +202,93 @@ class AbyssClient:
                 text=f"  {glyph}     {label}",
                 anchor="w",
                 command=lambda page=key: self.show_page(page),
-                bg="#091923",
-                fg=COLORS["muted"],
-                activebackground=COLORS["panel2"],
+                bg=COLORS["panel2"] if key == "dashboard" else COLORS["sidebar"],
+                fg=COLORS["text"] if key == "dashboard" else COLORS["muted"],
+                activebackground=COLORS["panel3"],
                 activeforeground=COLORS["text"],
-                relief="flat",
-                bd=0,
-                padx=14,
-                pady=12,
-                font=(FONT, 10, "bold"),
-                cursor="hand2",
+                relief="flat", bd=0, padx=14, pady=14,
+                font=(FONT, 10, "bold"), cursor="hand2",
+                highlightthickness=1 if key == "dashboard" else 0,
+                highlightbackground=COLORS["accent"] if key == "dashboard" else COLORS["sidebar"],
             )
-            button.pack(fill="x", padx=12, pady=2)
+            button.pack(fill="x", padx=13, pady=3)
             self.nav_buttons[key] = button
 
-        spacer = tk.Frame(self.sidebar, bg="#091923")
-        spacer.pack(fill="both", expand=True)
+        tk.Frame(self.sidebar, bg=COLORS["sidebar"]).pack(fill="both", expand=True)
 
-        game_card = tk.Frame(self.sidebar, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1)
-        game_card.pack(fill="x", padx=14, pady=(10, 18))
-        tk.Label(game_card, text="GAME STATUS", bg=COLORS["panel"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=12, pady=(11, 5))
+        game_card = tk.Frame(
+            self.sidebar, bg=COLORS["panel"],
+            highlightbackground=COLORS["line"], highlightthickness=1,
+        )
+        game_card.pack(fill="x", padx=14, pady=(8, 12))
+        tk.Label(game_card, text="GAME STATUS", bg=COLORS["panel"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=14, pady=(13, 6))
         game_row = tk.Frame(game_card, bg=COLORS["panel"])
-        game_row.pack(fill="x", padx=12, pady=(0, 7))
-        self.game_dot = tk.Label(game_row, text="●", bg=COLORS["panel"], fg=COLORS["green"] if self.manager.game else COLORS["yellow"], font=(FONT, 9))
+        game_row.pack(fill="x", padx=14, pady=(0, 8))
+        self.game_dot = tk.Label(game_row, text="●", bg=COLORS["panel"], fg=COLORS["green"] if self.manager.game else COLORS["yellow"], font=(FONT, 10))
         self.game_dot.pack(side="left")
-        self.game_status_label = tk.Label(game_row, text="Detected" if self.manager.game else "Not configured", bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 9, "bold"))
-        self.game_status_label.pack(side="left", padx=6)
-        tk.Button(game_card, text="Game settings  ↗", command=lambda: self.show_page("diagnostics"), bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"], activeforeground=COLORS["accent_hover"], relief="flat", bd=0, anchor="w", cursor="hand2", font=(FONT, 8, "bold")).pack(fill="x", padx=12, pady=(0, 11))
+        self.game_status_label = tk.Label(game_row, text="Detected" if self.manager.game else "Not configured", bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 10, "bold"))
+        self.game_status_label.pack(side="left", padx=7)
+        tk.Button(
+            game_card, text="Game settings  →", command=lambda: self.show_page("diagnostics"),
+            bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel2"],
+            activeforeground=COLORS["accent_hover"], relief="flat", bd=0, anchor="w",
+            cursor="hand2", font=(FONT, 8, "bold"),
+        ).pack(fill="x", padx=14, pady=(0, 13))
+        tk.Label(
+            self.sidebar, text=f"ABYSS CLIENT  •  v{APP_VERSION}", bg=COLORS["sidebar"],
+            fg=COLORS["dim"], font=(FONT, 8, "bold"),
+        ).pack(anchor="w", padx=20, pady=(0, 17))
 
+        # Main workspace.
         main = tk.Frame(shell, bg=COLORS["bg"])
         main.pack(side="left", fill="both", expand=True)
 
-        topbar = tk.Frame(main, bg=COLORS["bg"], height=86)
-        topbar.pack(fill="x", padx=34, pady=(20, 0))
+        topbar = tk.Frame(main, bg=COLORS["bg"], height=102)
+        topbar.pack(fill="x", padx=38, pady=(22, 0))
         topbar.pack_propagate(False)
         title_area = tk.Frame(topbar, bg=COLORS["bg"])
         title_area.pack(side="left", fill="y")
-        self.header_title = tk.Label(title_area, text="Overview", bg=COLORS["bg"], fg=COLORS["text"], font=(FONT, 21, "bold"))
+        self.header_title = tk.Label(title_area, text="Overview", bg=COLORS["bg"], fg=COLORS["text"], font=(FONT, 24, "bold"))
         self.header_title.pack(anchor="w", pady=(2, 1))
-        self.header_subtitle = tk.Label(title_area, text="Your Subnautica 2 mod setup, at a glance.", bg=COLORS["bg"], fg=COLORS["muted"], font=(FONT, 9))
+        self.header_subtitle = tk.Label(title_area, text="Your Subnautica 2 mod setup, at a glance.", bg=COLORS["bg"], fg=COLORS["muted"], font=(FONT, 10))
         self.header_subtitle.pack(anchor="w")
 
-        launch_btn = self._button(topbar, "▶  LAUNCH GAME", self.launch, primary=True, padx=18, pady=10)
-        launch_btn.pack(side="right", pady=12)
-        folder_btn = self._button(topbar, "OPEN GAME FOLDER", self.open_game_folder, secondary=True, padx=13, pady=10)
-        folder_btn.pack(side="right", padx=(0, 9), pady=12)
-        self.update_button = self._button(topbar, "CHECK FOR UPDATES", self.check_for_updates, secondary=True, padx=13, pady=10)
-        self.update_button.pack(side="right", padx=(0, 9), pady=12)
+        launch_btn = self._button(topbar, "▶  LAUNCH GAME", self.launch, primary=True, padx=17, pady=12)
+        launch_btn.pack(side="right", pady=15)
+        folder_btn = self._button(topbar, "OPEN GAME FOLDER", self.open_game_folder, secondary=True, padx=14, pady=12)
+        folder_btn.pack(side="right", padx=(0, 9), pady=15)
+        self.update_button = self._button(topbar, "↻  CHECK FOR UPDATES", self.check_for_updates, secondary=True, padx=14, pady=12)
+        self.update_button.pack(side="right", padx=(0, 9), pady=15)
 
         self.page_host = tk.Frame(main, bg=COLORS["bg"])
-        self.page_host.pack(fill="both", expand=True, padx=34, pady=(12, 10))
+        self.page_host.pack(fill="both", expand=True, padx=38, pady=(12, 12))
 
-        statusbar = tk.Frame(main, bg="#091923", height=32)
+        statusbar = tk.Frame(main, bg=COLORS["sidebar"], height=36)
         statusbar.pack(fill="x", side="bottom")
         statusbar.pack_propagate(False)
-        self.status_label = tk.Label(statusbar, textvariable=self.status_var, bg="#091923", fg=COLORS["muted"], font=(FONT, 8))
-        self.status_label.pack(side="left", padx=18)
-        tk.Label(statusbar, text="ABYSS CLIENT  •  LOCAL MOD MANAGEMENT", bg="#091923", fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(side="right", padx=18)
+        self.status_label = tk.Label(statusbar, textvariable=self.status_var, bg=COLORS["sidebar"], fg=COLORS["muted"], font=(FONT, 8))
+        self.status_label.pack(side="left", padx=19)
+        tk.Label(statusbar, text="ABYSS CLIENT  •  LOCAL MOD MANAGEMENT", bg=COLORS["sidebar"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(side="right", padx=19)
 
     def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
         if primary:
-            bg, fg, active = COLORS["accent"], "#06222A", COLORS["accent_hover"]
+            bg, fg, active = COLORS["accent"], COLORS["accent_ink"], COLORS["accent_hover"]
         elif secondary:
             bg, fg, active = COLORS["panel2"], COLORS["text"], COLORS["panel3"]
         else:
             bg, fg, active = COLORS["panel"], COLORS["muted"], COLORS["panel2"]
-        return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=active, activeforeground=fg, relief="flat", bd=0, padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"))
+        return tk.Button(
+            parent, text=text, command=command, bg=bg, fg=fg,
+            activebackground=active, activeforeground=fg, relief="flat", bd=0,
+            padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"),
+            highlightthickness=0,
+        )
 
     def _label(self, parent, text, size=10, color=None, bold=False, **kwargs):
         return tk.Label(parent, text=text, bg=kwargs.pop("bg", COLORS["panel"]), fg=color or COLORS["text"], font=(FONT, size, "bold" if bold else "normal"), **kwargs)
 
     def _card(self, parent, padx=18, pady=16):
-        frame = tk.Frame(parent, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1)
+        frame = tk.Frame(parent, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1, bd=0)
         frame.configure(padx=padx, pady=pady)
         return frame
 
@@ -248,9 +317,9 @@ class AbyssClient:
         self.selected_mod_id = None
         for key, button in self.nav_buttons.items():
             if key == page:
-                button.configure(bg=COLORS["panel2"], fg=COLORS["text"])
+                button.configure(bg=COLORS["panel2"], fg=COLORS["text"], highlightthickness=1, highlightbackground=COLORS["accent"])
             else:
-                button.configure(bg="#091923", fg=COLORS["muted"])
+                button.configure(bg=COLORS["sidebar"], fg=COLORS["muted"], highlightthickness=0, highlightbackground=COLORS["sidebar"])
         titles = {
             "dashboard": ("Overview", "Your Subnautica 2 mod setup, at a glance."),
             "mods": ("My Mods", "Install, enable, disable, and safely remove your mods."),
@@ -276,75 +345,90 @@ class AbyssClient:
         body.grid_columnconfigure(1, weight=2)
         body.grid_rowconfigure(1, weight=1)
 
-        hero = tk.Frame(body, bg="#103442", highlightbackground="#1B5863", highlightthickness=1, height=190)
-        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 16))
+        # Hero panel: brand-led, clean hierarchy, and a matching deep-sea emblem.
+        hero = tk.Frame(
+            body, bg=COLORS["hero"], highlightbackground=COLORS["hero_line"],
+            highlightthickness=1, height=218,
+        )
+        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
         hero.grid_propagate(False)
-        left = tk.Frame(hero, bg="#103442")
-        left.pack(side="left", fill="both", expand=True, padx=26, pady=22)
-        self._label(left, "SUBNAUTICA 2  /  MOD CONTROL", 8, COLORS["accent"], True, bg="#103442").pack(anchor="w")
-        self._label(left, "Make the ocean\nyour own.", 24, COLORS["text"], True, bg="#103442", justify="left").pack(anchor="w", pady=(8, 5))
-        desc = "One place to launch the game, organize your mods, and set up the tools they need."
-        self._label(left, desc, 9, "#B6D0D8", bg="#103442", wraplength=520, justify="left").pack(anchor="w")
-        right = tk.Frame(hero, bg="#103442")
-        right.pack(side="right", padx=30, pady=27)
-        # Minimal underwater sonar graphic drawn with Canvas.
-        sonar = tk.Canvas(right, width=142, height=142, bg="#103442", highlightthickness=0)
-        sonar.pack()
-        for inset, color in [(4, "#236273"), (22, "#1D5967"), (42, "#194D5D")]:
-            sonar.create_oval(inset, inset, 142-inset, 142-inset, outline=color, width=1)
-        sonar.create_line(71, 8, 71, 134, fill="#276A78")
-        sonar.create_line(8, 71, 134, 71, fill="#276A78")
-        sonar.create_arc(8, 8, 134, 134, start=215, extent=105, style="arc", outline=COLORS["accent"], width=2)
-        sonar.create_oval(91, 43, 99, 51, fill=COLORS["accent"], outline="")
-        sonar.create_oval(44, 91, 50, 97, fill=COLORS["blue"], outline="")
-        sonar.create_oval(67, 68, 75, 76, fill=COLORS["text"], outline="")
+        left = tk.Frame(hero, bg=COLORS["hero"])
+        left.pack(side="left", fill="both", expand=True, padx=30, pady=25)
+        self._label(left, "ABYSS  /  SUBNAUTICA 2 MOD CONTROL", 8, COLORS["accent"], True, bg=COLORS["hero"]).pack(anchor="w")
+        self._label(left, "Your ocean.\nYour rules.", 27, COLORS["text"], True, bg=COLORS["hero"], justify="left").pack(anchor="w", pady=(9, 6))
+        desc = "Manage your collection, prepare dependencies, and keep your game setup organized."
+        self._label(left, desc, 10, COLORS["muted"], bg=COLORS["hero"], wraplength=570, justify="left").pack(anchor="w")
+        tag_row = tk.Frame(left, bg=COLORS["hero"])
+        tag_row.pack(anchor="w", pady=(15, 0))
+        tk.Label(tag_row, text="  MOD CONTROL  ", bg=COLORS["panel3"], fg=COLORS["accent"], font=(FONT, 8, "bold"), padx=5, pady=4).pack(side="left")
+        tk.Label(tag_row, text=f"  CLIENT v{APP_VERSION}  ", bg=COLORS["hero"], fg=COLORS["dim"], font=(FONT, 8, "bold"), padx=5, pady=4).pack(side="left", padx=(8, 0))
+        if self.hero_image:
+            art = tk.Label(hero, image=self.hero_image, bg=COLORS["hero"], bd=0)
+            art.pack(side="right", padx=(0, 31), pady=15)
+        else:
+            sonar = tk.Canvas(hero, width=164, height=164, bg=COLORS["hero"], highlightthickness=0)
+            sonar.pack(side="right", padx=28, pady=26)
+            for inset, color in [(4, COLORS["hero_line"]), (27, COLORS["panel3"]), (50, COLORS["line"])]:
+                sonar.create_oval(inset, inset, 164-inset, 164-inset, outline=color, width=1)
+            sonar.create_line(82, 8, 82, 156, fill=COLORS["hero_line"])
+            sonar.create_line(8, 82, 156, 82, fill=COLORS["hero_line"])
+            sonar.create_oval(106, 49, 116, 59, fill=COLORS["accent"], outline="")
+            sonar.create_oval(54, 108, 62, 116, fill=COLORS["blue"], outline="")
+            sonar.create_oval(77, 77, 87, 87, fill=COLORS["text"], outline="")
 
         mods = self.manager.mods
         enabled = sum(1 for m in mods if m.get("enabled"))
         all_view = len(mods) + len(self.manager.external_mods())
         stats = tk.Frame(body, bg=COLORS["bg"])
-        stats.grid(row=1, column=0, sticky="nsew", padx=(0, 9))
+        stats.grid(row=1, column=0, sticky="nsew", padx=(0, 10))
         for c in range(3):
             stats.grid_columnconfigure(c, weight=1)
-        for col, number, label, sub in [
-            (0, str(all_view), "MODS DETECTED", "Managed + external"),
-            (1, str(enabled), "ENABLED", "Managed by ABYSS"),
-            (2, "Ready" if self.manager.game else "Setup", "GAME STATUS", "Install path" if self.manager.game else "Choose game folder"),
-        ]:
-            card = self._card(stats, padx=14, pady=14)
-            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 0 if col == 2 else 6))
-            self._label(card, number, 20, COLORS["accent"] if col != 2 else (COLORS["green"] if self.manager.game else COLORS["yellow"]), True).pack(anchor="w")
-            self._label(card, label, 8, COLORS["muted"], True).pack(anchor="w", pady=(4, 2))
+        stat_items = [
+            (str(all_view), "MODS DETECTED", "Managed + external", COLORS["accent"]),
+            (str(enabled), "ENABLED", "Managed by ABYSS", COLORS["green"]),
+            ("Ready" if self.manager.game else "Setup", "GAME STATUS", "Install verified" if self.manager.game else "Choose game folder", COLORS["green"] if self.manager.game else COLORS["yellow"]),
+        ]
+        for col, (number, label, sub, number_color) in enumerate(stat_items):
+            card = self._card(stats, padx=16, pady=17)
+            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 7, 0 if col == 2 else 7))
+            self._label(card, number, 23, number_color, True).pack(anchor="w")
+            self._label(card, label, 8, COLORS["muted"], True).pack(anchor="w", pady=(7, 3))
             self._label(card, sub, 8, COLORS["dim"]).pack(anchor="w")
 
-        setup = self._card(body, padx=18, pady=17)
-        setup.grid(row=1, column=1, sticky="nsew", padx=(9, 0))
+        setup = self._card(body, padx=20, pady=19)
+        setup.grid(row=1, column=1, sticky="nsew", padx=(10, 0))
         self._label(setup, "QUICK SETUP", 8, COLORS["accent"], True).pack(anchor="w")
-        self._label(setup, "Get ready to dive", 14, COLORS["text"], True).pack(anchor="w", pady=(7, 11))
+        self._label(setup, "Get ready to dive", 16, COLORS["text"], True).pack(anchor="w", pady=(8, 13))
         steps = [
-            ("01", "Set game folder", "Find your Subnautica 2 install."),
-            ("02", "Install dependencies", "UE4SS is needed for script mods."),
-            ("03", "Add your mods", "Import a ZIP or extracted folder."),
+            ("01", "Set game folder", "Locate your Subnautica 2 install."),
+            ("02", "Prepare dependencies", "UE4SS for script and DLL mods."),
+            ("03", "Add your mods", "Import an archive or folder."),
         ]
         for code, title, sub in steps:
             row = tk.Frame(setup, bg=COLORS["panel"])
             row.pack(fill="x", pady=4)
-            self._label(row, code, 9, COLORS["accent"], True).pack(side="left", anchor="n", padx=(0, 10))
+            marker = tk.Label(row, text=code, bg=COLORS["panel2"], fg=COLORS["accent"], font=(FONT, 9, "bold"), padx=8, pady=6)
+            marker.pack(side="left", anchor="n", padx=(0, 11))
             col = tk.Frame(row, bg=COLORS["panel"])
-            col.pack(side="left", fill="x", expand=True)
+            col.pack(side="left", fill="x", expand=True, pady=2)
             self._label(col, title, 9, COLORS["text"], True).pack(anchor="w")
-            self._label(col, sub, 8, COLORS["muted"]).pack(anchor="w")
+            self._label(col, sub, 8, COLORS["muted"]).pack(anchor="w", pady=(2, 0))
         action_row = tk.Frame(setup, bg=COLORS["panel"])
-        action_row.pack(fill="x", pady=(12, 0))
-        self._button(action_row, "SET GAME FOLDER", self.choose_game_folder, primary=True, padx=10, pady=9).pack(side="left")
-        self._button(action_row, "VIEW DEPENDENCIES", lambda: self.show_page("dependencies"), secondary=True, padx=10, pady=9).pack(side="left", padx=7)
+        action_row.pack(fill="x", pady=(14, 0))
+        self._button(action_row, "SET GAME FOLDER", self.choose_game_folder, primary=True, padx=11, pady=10).pack(side="left")
+        self._button(action_row, "VIEW DEPENDENCIES", lambda: self.show_page("dependencies"), secondary=True, padx=11, pady=10).pack(side="left", padx=8)
 
-        recent = self._card(body, padx=18, pady=13)
-        recent.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(15, 0))
+        recent = self._card(body, padx=20, pady=15)
+        recent.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(17, 0))
         top = tk.Frame(recent, bg=COLORS["panel"])
         top.pack(fill="x")
-        self._label(top, "RECENT MOD ACTIVITY", 8, COLORS["muted"], True).pack(side="left")
-        tk.Button(top, text="View all  →", command=lambda: self.show_page("mods"), bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"], activeforeground=COLORS["accent_hover"], relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold")).pack(side="right")
+        self._label(top, "RECENT ACTIVITY", 8, COLORS["muted"], True).pack(side="left")
+        tk.Button(
+            top, text="View mods  →", command=lambda: self.show_page("mods"),
+            bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"],
+            activeforeground=COLORS["accent_hover"], relief="flat", bd=0,
+            cursor="hand2", font=(FONT, 8, "bold"),
+        ).pack(side="right")
         display = self.activity[-2:] or ["ABYSS CLIENT is ready. Set your game folder to get started."]
         for line in display:
             self._label(recent, "•  " + line, 8, COLORS["muted"], bg=COLORS["panel"], anchor="w").pack(fill="x", pady=(7, 0))
@@ -504,12 +588,12 @@ class AbyssClient:
         body.grid_columnconfigure(1, weight=1)
         body.grid_rowconfigure(1, weight=1)
 
-        banner = tk.Frame(body, bg="#103442", highlightbackground="#1B5863", highlightthickness=1)
+        banner = tk.Frame(body, bg=COLORS["hero"], highlightbackground=COLORS["hero_line"], highlightthickness=1)
         banner.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 15))
         banner.configure(padx=18, pady=15)
-        self._label(banner, "DEPENDENCY SETUP", 8, COLORS["accent"], True, bg="#103442").pack(anchor="w")
-        self._label(banner, "Install the right tools once. Then add the mods you want.", 13, COLORS["text"], True, bg="#103442").pack(anchor="w", pady=(5, 2))
-        self._label(banner, "PAK mods usually don't need UE4SS. UE4SS script / DLL mods do.", 9, "#B6D0D8", bg="#103442").pack(anchor="w")
+        self._label(banner, "DEPENDENCY SETUP", 8, COLORS["accent"], True, bg=COLORS["hero"]).pack(anchor="w")
+        self._label(banner, "Install the right tools once. Then add the mods you want.", 13, COLORS["text"], True, bg=COLORS["hero"]).pack(anchor="w", pady=(5, 2))
+        self._label(banner, "PAK mods usually don't need UE4SS. UE4SS script / DLL mods do.", 9, COLORS["muted"], bg=COLORS["hero"]).pack(anchor="w")
 
         ue4ss = self._card(body, padx=20, pady=18)
         ue4ss.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
@@ -616,7 +700,12 @@ class AbyssClient:
         self._label(path_card, "Subnautica 2 folder", 13, COLORS["text"], True).pack(anchor="w", pady=(6, 3))
         path_row = tk.Frame(path_card, bg=COLORS["panel"])
         path_row.pack(fill="x", pady=(7, 0))
-        path_entry = tk.Entry(path_row, textvariable=self.game_path_var, bg=COLORS["panel2"], fg=COLORS["text"], insertbackground=COLORS["text"], relief="flat", bd=0, font=(FONT, 9))
+        path_entry = tk.Entry(
+            path_row, textvariable=self.game_path_var, bg=COLORS["input"],
+            fg=COLORS["text"], insertbackground=COLORS["accent"], relief="flat",
+            bd=0, font=(FONT, 9), highlightthickness=1,
+            highlightbackground=COLORS["line"], highlightcolor=COLORS["accent"],
+        )
         path_entry.pack(side="left", fill="x", expand=True, ipady=10, padx=(0, 8))
         self._button(path_row, "BROWSE", self.choose_game_folder, secondary=True, padx=14, pady=9).pack(side="left")
         self._button(path_row, "AUTO-DETECT", self.auto_detect_game, secondary=True, padx=14, pady=9).pack(side="left", padx=(7, 0))
@@ -642,7 +731,12 @@ class AbyssClient:
         log_card = self._card(bottom, padx=16, pady=13)
         log_card.grid(row=0, column=0, sticky="nsew")
         self._label(log_card, "ACTIVITY LOG", 8, COLORS["accent"], True).pack(anchor="w")
-        log_text = tk.Text(log_card, height=8, bg="#091923", fg=COLORS["muted"], insertbackground=COLORS["text"], relief="flat", bd=0, font=("Consolas", 8), wrap="word")
+        log_text = tk.Text(
+            log_card, height=8, bg=COLORS["input"], fg=COLORS["muted"],
+            insertbackground=COLORS["accent"], relief="flat", bd=0,
+            font=("Consolas", 8), wrap="word", highlightthickness=1,
+            highlightbackground=COLORS["line"], highlightcolor=COLORS["accent"],
+        )
         log_text.pack(fill="both", expand=True, pady=(9, 0))
         lines = self.activity[-40:] or ["ABYSS CLIENT initialized.", "No errors reported in this session."]
         log_text.insert("1.0", "\n".join(lines))
