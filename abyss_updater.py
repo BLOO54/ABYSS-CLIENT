@@ -401,6 +401,26 @@ function Write-UpdateLog([string]$Message) {{
     Add-Content -LiteralPath $LogPath -Value ((Get-Date -Format o) + '  ' + $Message)
 }}
 
+function Start-AbyssNewInstance([string]$ExecutablePath) {{
+    # The helper inherited the old one-file app's PyInstaller environment.
+    # Force a completely new extraction directory before launching either the
+    # replacement or the rollback copy; otherwise the old process can delete
+    # the new process's shared _MEI directory when it exits.
+    $HadPreviousResetValue = Test-Path Env:PYINSTALLER_RESET_ENVIRONMENT
+    $PreviousResetValue = $env:PYINSTALLER_RESET_ENVIRONMENT
+    $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
+    try {{
+        $StartedProcess = Start-Process -FilePath $ExecutablePath -WorkingDirectory $TargetDirectory -PassThru
+        return $StartedProcess
+    }} finally {{
+        if ($HadPreviousResetValue) {{
+            $env:PYINSTALLER_RESET_ENVIRONMENT = $PreviousResetValue
+        }} else {{
+            Remove-Item Env:PYINSTALLER_RESET_ENVIRONMENT -ErrorAction SilentlyContinue
+        }}
+    }}
+}}
+
 $MovedOld = $false
 $NewProcess = $null
 try {{
@@ -444,7 +464,7 @@ try {{
     Move-Item -LiteralPath $StagedExe -Destination $TargetExe -Force
 
     Write-UpdateLog 'New ABYSS executable installed; waiting for its startup-ready signal.'
-    $NewProcess = Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDirectory -PassThru
+    $NewProcess = Start-AbyssNewInstance $TargetExe
     $StartupDeadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
     while (-not (Test-Path -LiteralPath $StartupReadyMarker -PathType Leaf)) {{
         $NewProcess.Refresh()
@@ -480,7 +500,7 @@ try {{
             }}
             Move-Item -LiteralPath $BackupExe -Destination $TargetExe -Force
             Write-UpdateLog 'The previous executable was restored.'
-            Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDirectory
+            Start-AbyssNewInstance $TargetExe | Out-Null
             Write-UpdateLog 'The previous ABYSS version was relaunched.'
         }} catch {{
             Write-UpdateLog ('Could not automatically restore/relaunch the previous executable: ' + $_.Exception.Message)
