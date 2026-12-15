@@ -428,8 +428,9 @@ try {{
     if ($DownloadedLength -ne $StagedLength) {{
         throw 'The staged update size did not match the downloaded file.'
     }}
-    if ((Get-FileHash -LiteralPath $NewExe -Algorithm SHA256).Hash -ne
-        (Get-FileHash -LiteralPath $StagedExe -Algorithm SHA256).Hash) {{
+    $DownloadedHash = (Get-FileHash -LiteralPath $NewExe -Algorithm SHA256).Hash
+    $StagedHash = (Get-FileHash -LiteralPath $StagedExe -Algorithm SHA256).Hash
+    if ($DownloadedHash -ne $StagedHash) {{
         throw 'The staged update failed its SHA-256 verification.'
     }}
 
