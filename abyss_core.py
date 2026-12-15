@@ -368,7 +368,8 @@ def _strip_single_wrapper(root: Path) -> Path:
         children = [p for p in current.iterdir() if p.name not in ("__MACOSX", ".DS_Store")]
         files = [p for p in children if p.is_file()]
         dirs = [p for p in children if p.is_dir()]
-        if len(dirs) == 1 and not files and dirs[0].name.casefold() != "logicmods":
+        structural_roots = {"logicmods", "content", "subnautica2", "paks", "binaries", "win64", "wingdk", "ue4ss", "mods"}
+        if len(dirs) == 1 and not files and dirs[0].name.casefold() not in structural_roots:
             current = dirs[0]
         else:
             return current
@@ -606,14 +607,18 @@ class AbyssManager:
             ]
             for file in pak_files:
                 relative = file.relative_to(payload_root)
-                if relative.parts and relative.parts[0].casefold() == "logicmods":
-                    logic_relative = Path(*relative.parts[1:])
+                folded_parts = [part.casefold() for part in relative.parts]
+                logic_index = next((index for index, part in enumerate(folded_parts) if part == "logicmods"), None)
+                if logic_index is not None:
+                    logic_relative = Path(*relative.parts[logic_index + 1:])
                     if not logic_relative.parts:
                         raise AbyssError("A LogicMods package must contain at least one mod file.")
                     classified.append((file, "logicmod", logic_relative.as_posix()))
                 else:
-                    # Keep matching .pak/.ucas/.utoc/.sig companions together by basename.
-                    classified.append((file, "pak_root", file.name))
+                    # Preserve an explicit ~mods folder, but flatten generic archive wrappers.
+                    mods_index = next((index for index, part in enumerate(folded_parts) if part == "~mods"), None)
+                    relative_target = (Path("~mods", *relative.parts[mods_index + 1:]) if mods_index is not None else Path(file.name))
+                    classified.append((file, "pak_root", relative_target.as_posix()))
 
             if not classified:
                 raise AbyssError(
@@ -666,7 +671,8 @@ class AbyssManager:
                 self.mods = [item for item in self.mods if item.get("id") != mod_id]
                 raise
 
-            should_enable = enable_after if enable_after is not None else ("ue4ss" not in types or self.ue4ss_installed())
+            requires_ue4ss = bool(types & {"ue4ss", "logicmod"})
+            should_enable = enable_after if enable_after is not None else (not requires_ue4ss or self.ue4ss_installed())
             if should_enable:
                 try:
                     self.set_mod_enabled(mod_id, True)
@@ -763,8 +769,8 @@ class AbyssManager:
                     warnings.append(f"Enabled file was changed outside ABYSS: {destination.name}")
             elif destination.exists():
                 warnings.append(f"Destination already exists outside ABYSS: {destination.name}")
-        if any(item.get("target") == "ue4ss" for item in mod.get("files", [])) and not self.ue4ss_installed():
-            warnings.append("This mod requires the Subnautica 2 UE4SS dependency.")
+        if any(item.get("target") in {"ue4ss", "logicmod"} for item in mod.get("files", [])) and not self.ue4ss_installed():
+            warnings.append("This mod requires Subnautica 2 UE4SS (including the Blueprint/LogicMods loader).")
         return list(dict.fromkeys(warnings))
 
     def mod_conflicts(self, mod_id: str) -> list[str]:
@@ -852,8 +858,9 @@ class AbyssManager:
         if bool(mod.get("enabled")) == enabled:
             return
         if enabled:
-            if any(item.get("target") == "ue4ss" for item in mod.get("files", [])) and not self.ue4ss_installed():
-                raise AbyssError("This mod needs Subnautica 2 UE4SS. Install it in Dependencies first.")
+            requires_ue4ss = any(item.get("target") in {"ue4ss", "logicmod"} for item in mod.get("files", []))
+            if requires_ue4ss and not self.ue4ss_installed():
+                raise AbyssError("This mod needs Subnautica 2 UE4SS (including the Blueprint/LogicMods loader). Install it in Dependencies first.")
             owners = self._active_destination_owners(skip_id=mod_id)
             destinations: list[tuple[dict, Path, Path]] = []
             for item in mod.get("files", []):
