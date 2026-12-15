@@ -21,9 +21,7 @@ SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_FRAMECHANGED = 0x0020
-
-WM_NCLBUTTONDOWN = 0x00A1
-HTCAPTION = 2
+SWP_NOACTIVATE = 0x0010
 
 
 def borderless_window_style_values(window_style: int, extended_style: int) -> tuple[int, int]:
@@ -86,26 +84,26 @@ def apply_windows_borderless_style(root) -> None:
         error = ctypes.get_last_error()
         raise OSError(error, "Windows could not apply the ABYSS borderless window style.")
 
-
-def begin_windows_window_drag(root, user32=None) -> bool:
-    """Ask Windows to move the frameless app as if its title bar were grabbed."""
+ 
+def move_windows_window(root, x: int, y: int, user32=None) -> bool:
+    """Move the top-level ABYSS window without entering the Win32 modal drag loop."""
     if os.name != "nt":
         return False
     if user32 is None:
         user32 = ctypes.WinDLL("user32", use_last_error=True)
 
     hwnd = root_window_handle(root, user32)
-    release_capture = user32.ReleaseCapture
-    release_capture.argtypes = []
-    release_capture.restype = wintypes.BOOL
-    send_message = user32.SendMessageW
-    send_message.argtypes = [
-        wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t,
+    set_pos = user32.SetWindowPos
+    set_pos.argtypes = [
+        wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, wintypes.UINT,
     ]
-    send_message.restype = ctypes.c_ssize_t
-
-    # The system handles the entire pointer-tracking/move loop. Tk no longer
-    # receives a stream of geometry changes for every intermediate mouse point.
-    release_capture()
-    send_message(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, 0)
+    set_pos.restype = wintypes.BOOL
+    moved = set_pos(
+        wintypes.HWND(hwnd), None, int(x), int(y), 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+    )
+    if not moved:
+        error = ctypes.get_last_error()
+        raise OSError(error, "Windows could not move the ABYSS window.")
     return True
