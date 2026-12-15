@@ -73,7 +73,7 @@ def _candidate_layouts(selected: Path) -> list[tuple[Path, Path, Path]]:
     candidates: list[tuple[Path, Path, Path]] = []
     architectures = ("Win64", "WinGDK")
 
-    if selected.name.lower() in architectures and selected.parent.name.lower() == "binaries":
+    if selected.name.casefold() in {name.casefold() for name in architectures} and selected.parent.name.lower() == "binaries":
         game_dir = selected.parent.parent
         candidates.append((game_dir.parent, game_dir, selected))
     elif selected.name.lower() == "binaries":
