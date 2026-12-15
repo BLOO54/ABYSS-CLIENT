@@ -200,7 +200,10 @@ class AbyssCoreTests(unittest.TestCase):
         self.manager.set_mod_enabled(record["id"], False)
         restored, warnings = self.manager.uninstall_ue4ss()
         self.assertEqual(warnings, [])
-        self.assertGreater(restored, 0)
+        self.assertEqual(restored, 0)  # This fixture had no pre-existing game files to restore.
+        self.assertFalse((self.win64 / "dwmapi.dll").exists())
+        self.assertFalse((self.win64 / "ue4ss" / "UE4SS.dll").exists())
+        self.assertNotIn("ue4ss", self.manager.dependencies)
 
     def test_unsafe_windows_path_components_are_rejected(self):
         from abyss_core import safe_relative, AbyssError
