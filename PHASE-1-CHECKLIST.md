@@ -2,6 +2,8 @@
 
 Implementation branch: phase-1-foundation-overhaul  
 Version target: 1.5.7  
+**Merged to main:** 2026-12-15  
+**Release:** https://github.com/BLOO54/ABYSS-CLIENT/releases/tag/v1.5.7  
 Purpose: complete the foundation work shown as Phase 1 on the ABYSS CLIENT 2.0 roadmap. This is a plain-text engineering checklist; it is not a promise that the entire 2.0 roadmap is complete.
 
 ## Completed in code
@@ -39,8 +41,8 @@ Important limitation: the app does not silently download UE4SS from Nexus. Nexus
 
 ## Validation status
 
-- [ ] CI regression suite has passed on the branch.
-- [ ] Windows EXE package and startup smoke test have passed for 1.5.7.
+- [x] Windows CI regression suite passed (53 tests) on the Phase 1 branch and after merge.
+- [x] v1.5.7 Windows EXE package, frozen-runtime startup smoke test, and embedded-icon verification passed; GitHub release assets were published.
 - [ ] Manual visual check confirms there is only one close button on the user's Windows desktop.
 - [ ] Manual check confirms the refreshed interface scales and behaves correctly on the user's display.
 - [ ] Manual test with the actual currently supported Subnautica 2 UE4SS package on a stable game branch.
