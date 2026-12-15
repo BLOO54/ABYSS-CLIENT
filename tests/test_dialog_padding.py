@@ -33,5 +33,57 @@ class DialogPaddingTests(unittest.TestCase):
                     )
 
 
+    def test_dialog_action_buttons_are_pinned_and_height_uses_screen_space(self):
+        source = (ROOT / "abyss_client.pyw").read_text(encoding="utf-8")
+        tree = ast.parse(source, filename="abyss_client.pyw")
+        service = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "AbyssDialogService"
+        )
+        show = next(
+            node for node in service.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_show"
+        )
+        actions_pack = [
+            node for node in ast.walk(show)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "actions"
+            and node.func.attr == "pack"
+        ]
+        self.assertTrue(actions_pack, "Expected a packed dialog action row.")
+        self.assertTrue(
+            any(
+                any(
+                    keyword.arg == "side"
+                    and isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value == "bottom"
+                    for keyword in call.keywords
+                )
+                for call in actions_pack
+            ),
+            "Dialog actions must stay pinned to the bottom edge.",
+        )
+
+        max_height_values = [
+            node.value for node in ast.walk(show)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "max_height" for target in node.targets)
+        ]
+        self.assertTrue(max_height_values, "Expected a screen-aware maximum dialog height.")
+        max_height_source = " ".join(ast.unparse(value) for value in max_height_values)
+        self.assertIn("screen_height", max_height_source)
+
+        height_values = [
+            node.value for node in ast.walk(show)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "height" for target in node.targets)
+        ]
+        self.assertTrue(height_values, "Expected responsive dialog height calculation.")
+        height_source = " ".join(ast.unparse(value) for value in height_values)
+        self.assertIn("max_height", height_source)
+
+
 if __name__ == "__main__":
     unittest.main()

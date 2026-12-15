@@ -117,7 +117,7 @@ class AbyssDialogService:
         ).pack(side="right", fill="y", padx=2, pady=1)
 
         body = tk.Frame(shell, bg=c["panel"], padx=22, pady=20)
-        body.pack(fill="both", expand=True)
+        body.pack(side="top", fill="both", expand=True)
         icon = tk.Canvas(body, width=48, height=48, bg=c["panel"], highlightthickness=0)
         icon.pack(side="left", anchor="n", padx=(0, 16))
         glyph = {"info": "i", "success": "✓", "warning": "!", "error": "×", "update": "↑"}.get(kind, "i")
@@ -147,8 +147,10 @@ class AbyssDialogService:
             field.pack(fill="x", pady=(13, 0), ipady=8)
             field.insert(0, initialvalue or "")
 
+        # Pin the action row to the bottom so YES/NO never get pushed outside
+        # the dialog when long release notes make the content area taller.
         actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=2)
-        actions.pack(fill="x", pady=(2, 17))
+        actions.pack(side="bottom", fill="x", pady=(2, 17))
         defs = buttons or [("GOT IT", "ok", True)]
         for label, value, primary in defs:
             def handler(selected=value):
@@ -156,16 +158,26 @@ class AbyssDialogService:
             self._button(actions, label, handler, primary=primary).pack(side="right", padx=(8, 0))
 
         dialog.update_idletasks()
-        width = max(430, min(650, dialog.winfo_reqwidth() + 8))
-        height = max(190, min(470, dialog.winfo_reqheight() + 4))
+        screen_width = max(1, dialog.winfo_screenwidth())
+        screen_height = max(1, dialog.winfo_screenheight())
+        max_width = max(280, min(650, screen_width - 32))
+        max_height = max(220, screen_height - 72)
+        width = min(max(380, dialog.winfo_reqwidth() + 8), max_width)
+        height = min(max(190, dialog.winfo_reqheight() + 4), max_height)
         try:
             owner.update_idletasks()
             ox, oy = owner.winfo_rootx(), owner.winfo_rooty()
             ow, oh = max(owner.winfo_width(), 1), max(owner.winfo_height(), 1)
         except tk.TclError:
             ox = oy = 0
-            ow, oh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        dialog.geometry(f"{width}x{height}+{ox+max(0,(ow-width)//2)}+{oy+max(0,(oh-height)//2)}")
+            ow, oh = screen_width, screen_height
+
+        # Center on the owner, then clamp the popup inside the visible desktop.
+        x = ox + max(0, (ow - width) // 2)
+        y = oy + max(0, (oh - height) // 2)
+        x = max(0, min(x, max(0, screen_width - width)))
+        y = max(0, min(y, max(0, screen_height - height)))
+        dialog.geometry(f"{width}x{height}+{x}+{y}")
         # Borderless transient windows can open behind the main window on Windows.
         # Briefly raise this modal above the app so update confirmations are visible.
         dialog.deiconify()
@@ -1410,8 +1422,8 @@ class AbyssClient:
 
         self._log(f"Update available: {release.tag}")
         notes = release.notes.strip()
-        if len(notes) > 900:
-            notes = notes[:900].rstrip() + "…"
+        if len(notes) > 600:
+            notes = notes[:600].rstrip() + "…"
         message = f"A new ABYSS CLIENT version is available.\n\nInstalled: {APP_VERSION}\nLatest: {release.tag}\n"
         if notes:
             message += f"\nRelease notes:\n{notes}\n"

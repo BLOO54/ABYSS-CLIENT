@@ -1,6 +1,6 @@
-# ABYSS CLIENT v1.6.1
+# ABYSS CLIENT v1.6.2
 
-Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing name and logo with a refreshed deep-ocean interface, rounded canvas-drawn controls, stable Windows title-bar dragging, safer mod-file handling, and broader game-install detection.
+Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing name and logo with a refreshed deep-ocean interface, rounded canvas-drawn controls, stable Windows title-bar dragging and update dialogs that keep their action buttons visible, safer mod-file handling, and broader game-install detection.
 
 ## Features
 
