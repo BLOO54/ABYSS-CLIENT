@@ -53,6 +53,23 @@ class DialogPaddingTests(unittest.TestCase):
             and node.func.attr == "pack"
         ]
         self.assertTrue(actions_pack, "Expected a packed dialog action row.")
+        # The action row must be packed before the expanding body. Otherwise
+        # Tk's packer can let the body consume the remaining space and clip YES/NO.
+        actions_line = min(node.lineno for node in actions_pack)
+        body_pack_lines = [
+            node.lineno for node in ast.walk(show)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "body"
+            and node.func.attr == "pack"
+        ]
+        self.assertTrue(body_pack_lines, "Expected the dialog body to be packed.")
+        self.assertLess(
+            actions_line,
+            min(body_pack_lines),
+            "The bottom action row must reserve its space before the expanding dialog body.",
+        )
         self.assertTrue(
             any(
                 any(
@@ -124,6 +141,31 @@ class DialogPaddingTests(unittest.TestCase):
             ),
             "The dialog must constrain its rounded panel to the screen-sized viewport.",
         )
+
+
+    def test_long_dialog_text_scrolls_without_hiding_actions(self):
+        source = (ROOT / "abyss_client.pyw").read_text(encoding="utf-8")
+        tree = ast.parse(source, filename="abyss_client.pyw")
+        service = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "AbyssDialogService"
+        )
+        show = next(
+            node for node in service.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_show"
+        )
+        show_source = ast.unparse(show)
+        self.assertIn("tk.Canvas", show_source)
+        self.assertIn("tk.Scrollbar", show_source)
+        self.assertIn("scrollregion", show_source)
+        self.assertIn("yscrollcommand", show_source)
+        self.assertIn("wraplength", show_source)
+        self.assertIn("<MouseWheel>", show_source)
+        self.assertIn("pack_propagate(False)", show_source)
+        self.assertIn("max_body_height", show_source)
+        self.assertIn("chrome_height", show_source)
+        self.assertIn("content_canvas.yview_scroll", show_source)
+
 
 
 if __name__ == "__main__":

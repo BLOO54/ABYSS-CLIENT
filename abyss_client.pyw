@@ -86,6 +86,14 @@ class AbyssDialogService:
         dialog.overrideredirect(True)
         dialog.transient(self.root)
         dialog.configure(bg=c["line_bright"])
+
+        screen_width = max(1, dialog.winfo_screenwidth())
+        screen_height = max(1, dialog.winfo_screenheight())
+        max_width = max(280, min(760, screen_width - 32))
+        width = max_width
+        max_height = max(220, screen_height - 72)
+        content_width = max(180, width - 160)
+
         shell = RoundedPanel(
             dialog, bg=c["panel"], bordercolor=c["line_bright"],
             radius=13, padx=0, pady=0,
@@ -95,11 +103,12 @@ class AbyssDialogService:
                   "error": c["red"], "update": c["blue"]}.get(kind, c["accent"])
 
         titlebar = tk.Frame(shell, bg=c["chrome"], height=42)
-        titlebar.pack(fill="x")
+        titlebar.pack(side="top", fill="x")
         titlebar.pack_propagate(False)
         tk.Frame(titlebar, bg=accent, width=4).pack(side="left", fill="y")
         tk.Label(titlebar, text=f"  ABYSS  /  {str(title).upper()}",
-                 bg=c["chrome"], fg=c["text"], font=(self.font, 8, "bold")).pack(side="left", fill="y")
+                 bg=c["chrome"], fg=c["text"], font=(self.font, 8, "bold"),
+                 anchor="w").pack(side="left", fill="y")
 
         def finish(value):
             result["value"] = value
@@ -116,54 +125,151 @@ class AbyssDialogService:
             radius=9, padx=6, pady=3, font=(self.font, 14),
         ).pack(side="right", fill="y", padx=2, pady=1)
 
-        body = tk.Frame(shell, bg=c["panel"], padx=22, pady=20)
+        # Reserve the action row BEFORE packing the expanding body. Tk's packer
+        # allocates space in packing order; putting the expanding body first can
+        # consume the cavity and leave YES / NO / CANCEL below the visible window.
+        field = None
+        actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=2, height=58)
+        actions.pack(side="bottom", fill="x", pady=(2, 12))
+        actions.pack_propagate(False)
+        defs = buttons or [("GOT IT", "ok", True)]
+        for label, value, primary in defs:
+            def handler(selected=value):
+                finish(field.get().strip() if selected == "__entry__" and field else selected)
+            self._button(actions, label, handler, primary=primary).pack(
+                side="right", padx=(8, 0), pady=6
+            )
+
+        body = tk.Frame(shell, bg=c["panel"], padx=22, pady=18)
         body.pack(side="top", fill="both", expand=True)
         icon = tk.Canvas(body, width=48, height=48, bg=c["panel"], highlightthickness=0)
         icon.pack(side="left", anchor="n", padx=(0, 16))
         glyph = {"info": "i", "success": "✓", "warning": "!", "error": "×", "update": "↑"}.get(kind, "i")
         icon.create_oval(3, 3, 45, 45, outline=accent, width=2, fill=c["panel2"])
         icon.create_text(24, 23, text=glyph, fill=accent, font=(self.font, 18, "bold"))
-        content = tk.Frame(body, bg=c["panel"])
-        content.pack(side="left", fill="both", expand=True)
-        tk.Label(content, text=str(title), bg=c["panel"], fg=c["text"],
-                 font=(self.font, 15, "bold"), anchor="w", justify="left").pack(
-                     anchor="w", fill="x", pady=(0, 8))
-        tk.Label(content, text=str(message), bg=c["panel"], fg=c["muted"],
-                 font=(self.font, 9), anchor="w", justify="left",
-                 wraplength=485).pack(anchor="w", fill="x")
+
+        scroll_host = tk.Frame(body, bg=c["panel"])
+        scroll_host.pack(side="left", fill="both", expand=True)
+        content_canvas = tk.Canvas(
+            scroll_host, bg=c["panel"], bd=0, highlightthickness=0,
+            width=content_width, height=200,
+        )
+        scrollbar = tk.Scrollbar(
+            scroll_host, orient="vertical", command=content_canvas.yview,
+            width=11, bg=c["panel2"], troughcolor=c["panel"],
+            activebackground=c["accent"], relief="flat", bd=0,
+            highlightthickness=0,
+        )
+        content_canvas.configure(yscrollcommand=scrollbar.set)
+        content_canvas.pack(side="left", fill="both", expand=True)
+
+        content = tk.Frame(content_canvas, bg=c["panel"])
+        content_window = content_canvas.create_window(
+            (0, 0), window=content, anchor="nw", width=content_width
+        )
+        title_label = tk.Label(
+            content, text=str(title), bg=c["panel"], fg=c["text"],
+            font=(self.font, 15, "bold"), anchor="w", justify="left",
+            wraplength=max(160, content_width - 8),
+        )
+        title_label.pack(anchor="w", fill="x", pady=(0, 8))
+        message_label = tk.Label(
+            content, text=str(message), bg=c["panel"], fg=c["muted"],
+            font=(self.font, 9), anchor="w", justify="left",
+            wraplength=max(160, content_width - 8),
+        )
+        message_label.pack(anchor="w", fill="x")
+        wrap_labels = [title_label, message_label]
+
         if extra:
             panel = tk.Frame(content, bg=c["panel2"], padx=11, pady=9)
             panel.pack(fill="x", pady=(12, 0))
-            tk.Label(panel, text=str(extra), bg=c["panel2"], fg=c["accent"],
-                     font=(self.font, 8, "bold"), justify="left",
-                     wraplength=470).pack(anchor="w")
+            extra_label = tk.Label(
+                panel, text=str(extra), bg=c["panel2"], fg=c["accent"],
+                font=(self.font, 8, "bold"), justify="left",
+                wraplength=max(150, content_width - 30),
+            )
+            extra_label.pack(anchor="w", fill="x")
+            wrap_labels.append(extra_label)
 
-        field = None
         if text_entry:
-            field = tk.Entry(content, bg=c["input"], fg=c["text"],
-                             insertbackground=c["accent"], relief="flat", bd=0,
-                             font=(self.font, 10), highlightthickness=1,
-                             highlightbackground=c["line"], highlightcolor=c["accent"])
+            field = tk.Entry(
+                content, bg=c["input"], fg=c["text"],
+                insertbackground=c["accent"], relief="flat", bd=0,
+                font=(self.font, 10), highlightthickness=1,
+                highlightbackground=c["line"], highlightcolor=c["accent"],
+            )
             field.pack(fill="x", pady=(13, 0), ipady=8)
             field.insert(0, initialvalue or "")
 
-        # Pin the action row to the bottom so YES/NO never get pushed outside
-        # the dialog when long release notes make the content area taller.
-        actions = tk.Frame(shell, bg=c["panel"], padx=20, pady=2)
-        actions.pack(side="bottom", fill="x", pady=(2, 17))
-        defs = buttons or [("GOT IT", "ok", True)]
-        for label, value, primary in defs:
-            def handler(selected=value):
-                finish(field.get().strip() if selected == "__entry__" and field else selected)
-            self._button(actions, label, handler, primary=primary).pack(side="right", padx=(8, 0))
+        def refresh_scroll_region(_event=None):
+            try:
+                if not dialog.winfo_exists():
+                    return
+                bounds = content_canvas.bbox("all")
+                if not bounds:
+                    return
+                content_canvas.configure(scrollregion=bounds)
+                content_height = bounds[3] - bounds[1]
+                viewport_height = max(1, content_canvas.winfo_height())
+                needs_scrollbar = content_height > viewport_height + 2
+                if needs_scrollbar and not scrollbar.winfo_manager():
+                    scrollbar.pack(side="right", fill="y")
+                elif not needs_scrollbar and scrollbar.winfo_manager():
+                    scrollbar.pack_forget()
+                    content_canvas.yview_moveto(0)
+            except tk.TclError:
+                pass
 
+        def resize_content(event):
+            try:
+                content_canvas.itemconfigure(content_window, width=max(1, event.width))
+                wrap_width = max(160, event.width - 8)
+                for label in wrap_labels:
+                    label.configure(wraplength=wrap_width)
+                dialog.after_idle(refresh_scroll_region)
+            except tk.TclError:
+                pass
+
+        content_canvas.bind("<Configure>", resize_content, add="+")
+        content.bind("<Configure>", refresh_scroll_region, add="+")
+
+        def scroll_with_mouse(event):
+            if getattr(event, "num", None) == 4:
+                units = -1
+            elif getattr(event, "num", None) == 5:
+                units = 1
+            else:
+                delta = getattr(event, "delta", 0)
+                units = -int(delta / 120) if delta else 0
+                if units == 0 and delta:
+                    units = -1 if delta > 0 else 1
+            if units:
+                content_canvas.yview_scroll(units, "units")
+            return "break"
+
+        def bind_mousewheel(widget):
+            widget.bind("<MouseWheel>", scroll_with_mouse, add="+")
+            widget.bind("<Button-4>", scroll_with_mouse, add="+")
+            widget.bind("<Button-5>", scroll_with_mouse, add="+")
+            for child in widget.winfo_children():
+                bind_mousewheel(child)
+
+        bind_mousewheel(content)
+        content_canvas.bind("<MouseWheel>", scroll_with_mouse, add="+")
+        content_canvas.bind("<Button-4>", scroll_with_mouse, add="+")
+        content_canvas.bind("<Button-5>", scroll_with_mouse, add="+")
+
+        # Measure wrapped content, then cap only its viewport to the available
+        # screen height. The content scrolls; the action row remains visible.
         dialog.update_idletasks()
-        screen_width = max(1, dialog.winfo_screenwidth())
-        screen_height = max(1, dialog.winfo_screenheight())
-        max_width = max(280, min(650, screen_width - 32))
-        max_height = max(220, screen_height - 72)
-        width = min(max(380, dialog.winfo_reqwidth() + 8), max_width)
-        height = min(max(190, dialog.winfo_reqheight() + 4), max_height)
+        natural_content_height = max(1, content.winfo_reqheight())
+        chrome_height = 178
+        max_body_height = max(72, max_height - chrome_height)
+        body_height = min(max(200, natural_content_height), max_body_height)
+        height = min(max_height, body_height + chrome_height)
+        content_canvas.configure(height=body_height)
+
         try:
             owner.update_idletasks()
             ox, oy = owner.winfo_rootx(), owner.winfo_rooty()
@@ -177,14 +283,14 @@ class AbyssDialogService:
         y = oy + max(0, (oh - height) // 2)
         x = max(0, min(x, max(0, screen_width - width)))
         y = max(0, min(y, max(0, screen_height - height)))
-        # RoundedPanel normally keeps its canvas at the content's natural
-        # height. This dialog has an explicit screen-bounded geometry, so make
-        # the embedded frame follow the canvas; otherwise a tall message can
-        # be clipped before the bottom OK / YES / NO action row is reached.
-        shell.fit_to_parent()
         dialog.geometry(f"{width}x{height}+{x}+{y}")
+        dialog.update_idletasks()
+        # Keep the rounded surface and embedded body fitted to the screen-sized
+        # viewport instead of allowing long labels to resize the whole dialog.
+        shell.fit_to_parent()
+        dialog.update_idletasks()
+
         # Borderless transient windows can open behind the main window on Windows.
-        # Briefly raise this modal above the app so update confirmations are visible.
         dialog.deiconify()
         try:
             dialog.attributes("-topmost", True)
@@ -209,6 +315,7 @@ class AbyssDialogService:
         dialog.bind("<Return>", lambda _e: finish(
             field.get().strip() if field else defs[0][1]
         ))
+        dialog.after_idle(refresh_scroll_region)
         self.root.wait_window(dialog)
         return result["value"]
 
