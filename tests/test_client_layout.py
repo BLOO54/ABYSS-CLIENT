@@ -79,8 +79,8 @@ class ClientOverviewTests(unittest.TestCase):
         source = method_source("_render_dashboard")
         self.assertNotIn("width=196", source)
         self.assertNotIn("width=214", source)
-        # Check the full vertical layout budget, not just the button argument.
-        # RoundedPanel loses 17 px at both top and bottom to its rounded inset.
+        # Verify the buttons fit within the actual rounded-card content area.
+        # RoundedPanel reserves 17 px at both the top and bottom for its inset.
         hero_height = 280
         rounded_panel_inset = 17
         hero_content_padding = 14
@@ -199,7 +199,8 @@ class ClientModLibraryTests(unittest.TestCase):
         self.assertIn("self.manager.external_mods()", render)
         self.assertIn("YOUR LIBRARY IS EMPTY", render)
         self.assertIn("NO MATCHING MODS", render)
-        self.assertIn("self._render_mod_cards()", populate)        self.assertIn("self._update_mod_details()", select)
+        self.assertIn("self._render_mod_cards()", populate)
+        self.assertIn("self._update_mod_details()", select)
 
     def test_mod_inspector_title_uses_real_selected_mod_metadata(self):
         source = method_source("_update_mod_details")
