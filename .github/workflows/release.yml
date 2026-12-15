@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.5.2"
+        default: "1.5.3"
         type: string
   push:
     branches:
@@ -27,6 +27,7 @@ on:
       - "build_brand_assets.py"
       - "abyss_window.py"
       - "verify_exe_icon.py"
+      - "embed_exe_icon.py"
       - "tests/**"
 
 permissions:
@@ -76,7 +77,7 @@ jobs:
       - name: Compile app and run tests
         shell: pwsh
         run: |
-          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py abyss_window.py verify_exe_icon.py
+          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py abyss_window.py verify_exe_icon.py embed_exe_icon.py
           if ($LASTEXITCODE -ne 0) { throw 'Python compile check failed.' }
           python -m unittest discover -s tests -v
 
@@ -133,13 +134,16 @@ jobs:
           if (-not (Test-Path -LiteralPath 'dist\ABYSS.exe' -PathType Leaf)) {
             throw 'Build completed without producing dist\ABYSS.exe.'
           }
+          Write-Host 'Embedding the ABYSS artwork as the EXE main icon...'
+          python embed_exe_icon.py --exe 'dist\ABYSS.exe' --icon $icon
+          if ($LASTEXITCODE -ne 0) { throw 'Windows could not embed the generated ABYSS artwork into the EXE.' }
           Write-Host 'Running frozen application runtime smoke test...'
           & '.\dist\ABYSS.exe' --abyss-runtime-smoke-test
           if ($LASTEXITCODE -ne 0) {
             throw "Frozen ABYSS runtime failed startup verification (exit code $LASTEXITCODE)."
           }
           Write-Host 'Verifying the icon embedded in ABYSS.exe...'
-          python verify_exe_icon.py --exe 'dist\ABYSS.exe'
+          python verify_exe_icon.py --exe 'dist\ABYSS.exe' --icon $icon
           if ($LASTEXITCODE -ne 0) {
             throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
           }
