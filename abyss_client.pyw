@@ -10,6 +10,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from abyss_window import apply_windows_borderless_style
+
 from abyss_updater import (
     APP_VERSION,
     UpdateError,
@@ -198,7 +200,7 @@ class AbyssClient:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("ABYSS CLIENT")
-        self.root.overrideredirect(True)
+        self.root.overrideredirect(False)
         self.root.geometry("1440x920")
         self.root.minsize(1180, 760)
         self.root.configure(bg=COLORS["line"])
@@ -256,7 +258,7 @@ class AbyssClient:
         self.root.bind_all("<B1-Motion>", self._perform_window_resize, add="+")
         self.root.bind_all("<ButtonRelease-1>", self._end_window_resize, add="+")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.root.after(160, self._apply_windows_taskbar_style)
+        self.root.after(160, self._apply_windows_window_style)
         self.root.after(700, self._write_startup_ready_marker)
 
     def _configure_styles(self):
@@ -516,22 +518,20 @@ class AbyssClient:
     def _end_window_resize(self, _event=None):
         self._resize_state = None
 
-    def _apply_windows_taskbar_style(self):
+    def _apply_windows_window_style(self):
         if os.name != "nt":
             return
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BLOO54.ABYSSCLIENT")
-            hwnd = self.root.winfo_id()
-            user32 = ctypes.windll.user32
-            style = user32.GetWindowLongW(hwnd, -20)
-            user32.SetWindowLongW(hwnd, -20, (style | 0x00040000) & ~0x00000080)
-            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)
+            # Keep a regular activatable window for Alt+Tab/task switching, but remove
+            # the native caption and borders so the custom ABYSS title bar stays visible.
+            apply_windows_borderless_style(self.root)
         except Exception:
             pass
 
     def _on_root_map(self, _event=None):
-        self.root.after(120, self._apply_windows_taskbar_style)
+        self.root.after(120, self._apply_windows_window_style)
 
     def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
         if primary:
