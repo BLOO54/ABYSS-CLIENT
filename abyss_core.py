@@ -368,7 +368,7 @@ def _strip_single_wrapper(root: Path) -> Path:
         children = [p for p in current.iterdir() if p.name not in ("__MACOSX", ".DS_Store")]
         files = [p for p in children if p.is_file()]
         dirs = [p for p in children if p.is_dir()]
-        structural_roots = {"logicmods", "content", "subnautica2", "paks", "binaries", "win64", "wingdk", "ue4ss", "mods"}
+        structural_roots = {"logicmods", "~mods", "content", "subnautica2", "paks", "binaries", "win64", "wingdk", "ue4ss", "mods"}
         if len(dirs) == 1 and not files and dirs[0].name.casefold() not in structural_roots:
             current = dirs[0]
         else:
@@ -778,7 +778,7 @@ class AbyssManager:
         conflict_terms = (
             "file conflict:",
             "destination already exists",
-            "this mod requires the subnautica 2 ue4ss",
+            "this mod requires subnautica 2 ue4ss",
         )
         return [
             warning for warning in self.inspect_mod(mod_id)
