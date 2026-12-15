@@ -184,6 +184,13 @@ class AbyssCoreTests(unittest.TestCase):
 
         self.assertEqual(record["files"][0]["target"], "logicmod")
         self.assertEqual(record["files"][0]["relative"], "ExampleLogicMod/ExampleLogicMod.pak")
+        from abyss_core import AbyssError
+        self.assertFalse(record["enabled"])
+        self.assertTrue(any("requires Subnautica 2 UE4SS" in warning for warning in self.manager.inspect_mod(record["id"])))
+        with self.assertRaises(AbyssError):
+            self.manager.set_mod_enabled(record["id"], True)
+        package = self.make_ue4ss_zip("logicmods-ue4ss.zip", b"loader", b"runtime")
+        self.manager.import_ue4ss_dependency(package)
         self.manager.set_mod_enabled(record["id"], True)
         expected = self.game_dir / "Content" / "Paks" / "LogicMods" / "ExampleLogicMod" / "ExampleLogicMod.pak"
         self.assertEqual(expected.read_bytes(), b"logic mod")
@@ -315,6 +322,35 @@ class AbyssCoreTests(unittest.TestCase):
         with self.assertRaises(AbyssError):
             self.manager.set_mod_enabled(record["id"], True)
         self.assertEqual(list(outside.iterdir()), [])
+
+
+    def test_explicit_game_relative_logicmods_layout_is_detected(self):
+        package = Path(self.temp.name) / "game-relative-logicmods"
+        nested = package / "Subnautica2" / "Content" / "Paks" / "LogicMods" / "OceanPlugin"
+        nested.mkdir(parents=True)
+        (nested / "OceanPlugin.pak").write_bytes(b"logic")
+        record = self.manager.install_mod(package, enable_after=False)
+        self.assertEqual(record["files"][0]["target"], "logicmod")
+        self.assertEqual(record["files"][0]["relative"], "OceanPlugin/OceanPlugin.pak")
+
+    def test_explicit_tilde_mods_folder_is_preserved(self):
+        package = Path(self.temp.name) / "tilde-mods-layout"
+        nested = package / "Content" / "Paks" / "~mods"
+        nested.mkdir(parents=True)
+        (nested / "TextureReplacement.pak").write_bytes(b"asset")
+        record = self.manager.install_mod(package, enable_after=False)
+        self.assertEqual(record["files"][0]["target"], "pak_root")
+        self.assertEqual(record["files"][0]["relative"], "~mods/TextureReplacement.pak")
+
+    def test_plain_io_store_bundle_needs_no_ue4ss(self):
+        package = Path(self.temp.name) / "iostore-only"
+        package.mkdir()
+        (package / "Terrain.utoc").write_bytes(b"toc")
+        (package / "Terrain.ucas").write_bytes(b"cas")
+        record = self.manager.install_mod(package)
+        self.assertTrue(record["enabled"])
+        self.assertTrue((self.game_dir / "Content" / "Paks" / "Terrain.utoc").is_file())
+        self.assertTrue((self.game_dir / "Content" / "Paks" / "Terrain.ucas").is_file())
 
 
 if __name__ == "__main__":
