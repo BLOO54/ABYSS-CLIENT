@@ -22,6 +22,9 @@ SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_FRAMECHANGED = 0x0020
 
+WM_NCLBUTTONDOWN = 0x00A1
+HTCAPTION = 2
+
 
 def borderless_window_style_values(window_style: int, extended_style: int) -> tuple[int, int]:
     """Remove the native caption/frame while keeping a normal Alt+Tab app window."""
@@ -68,8 +71,16 @@ def apply_windows_borderless_style(root) -> None:
     window_style, extended_style = borderless_window_style_values(
         window_style, extended_style
     )
-    set_long(wintypes.HWND(hwnd), GWL_STYLE, window_style)
-    set_long(wintypes.HWND(hwnd), GWL_EXSTYLE, extended_style)
+    new_window_style, new_extended_style = borderless_window_style_values(
+        window_style, extended_style
+    )
+    # WM_MAP can fire again after restoring the app. Avoid issuing redundant
+    # frame-change requests, which can cause unnecessary redraws and flicker.
+    if (new_window_style, new_extended_style) == (window_style, extended_style):
+        return
+
+    set_long(wintypes.HWND(hwnd), GWL_STYLE, new_window_style)
+    set_long(wintypes.HWND(hwnd), GWL_EXSTYLE, new_extended_style)
     changed = set_pos(
         wintypes.HWND(hwnd), None, 0, 0, 0, 0,
         SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED,
@@ -77,3 +88,27 @@ def apply_windows_borderless_style(root) -> None:
     if not changed:
         error = ctypes.get_last_error()
         raise OSError(error, "Windows could not apply the ABYSS borderless window style.")
+
+
+def begin_windows_window_drag(root, user32=None) -> bool:
+    """Ask Windows to move the frameless app as if its title bar were grabbed."""
+    if os.name != "nt":
+        return False
+    if user32 is None:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    hwnd = root_window_handle(root, user32)
+    release_capture = user32.ReleaseCapture
+    release_capture.argtypes = []
+    release_capture.restype = wintypes.BOOL
+    send_message = user32.SendMessageW
+    send_message.argtypes = [
+        wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t,
+    ]
+    send_message.restype = ctypes.c_ssize_t
+
+    # The system handles the entire pointer-tracking/move loop. Tk no longer
+    # receives a stream of geometry changes for every intermediate mouse point.
+    release_capture()
+    send_message(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, 0)
+    return True
