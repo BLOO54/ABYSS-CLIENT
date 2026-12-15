@@ -95,6 +95,14 @@ class ClientOverviewTests(unittest.TestCase):
         for status in ("Not checked", "Up to date", "Update available", "Check failed"):
             self.assertIn(status, init_source + finish_source)
 
+    def test_overview_update_status_refreshes_without_reopening_the_page(self):
+        dashboard = method_source("_render_dashboard")
+        refresh = method_source("_refresh_dashboard_update_status")
+        self.assertIn("self.dashboard_update_status_label", dashboard)
+        self.assertIn("self.last_update_status", refresh)
+        for method_name in ("check_for_updates", "_finish_update_check", "_finish_update_download_error"):
+            self.assertIn("_refresh_dashboard_update_status", method_source(method_name))
+
 
 class ClientModLibraryTests(unittest.TestCase):
     def test_mod_library_keeps_search_and_all_existing_filters(self):
