@@ -29,9 +29,20 @@ class ClientShellTests(unittest.TestCase):
         self.assertIn("image=self.title_logo_image", source)
 
     def test_shell_uses_compact_client_geometry_and_preserves_minimum(self):
-        source = ast.unparse(TREE)
-        self.assertIn('self.root.geometry("1320x820")', source)
-        self.assertIn("self.root.minsize(1180, 760)", source)
+        init_node = next(
+            node for node in CLIENT.body
+            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+        )
+        geometry_values = [
+            ast.literal_eval(call.args[0])
+            for call in ast.walk(init_node)
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "geometry"
+            and call.args
+        ]
+        self.assertIn("1320x820", geometry_values)
+        self.assertIn("self.root.minsize(1180, 760)", ast.unparse(TREE))
 
     def test_shell_keeps_all_four_navigation_destinations(self):
         source = method_source("_build_shell")
