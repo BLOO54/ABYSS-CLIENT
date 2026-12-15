@@ -5,6 +5,7 @@ from abyss_updater import (
     UpdateError,
     _checksum_from_text,
     _powershell_literal,
+    _resolve_update_paths,
     get_latest_release,
     is_newer_version,
     normalize_repository,
@@ -51,6 +52,47 @@ class VersionTests(unittest.TestCase):
 
     def test_prerelease_numeric_order(self):
         self.assertTrue(is_newer_version("v1.1.0-rc.10", "1.1.0-rc.2"))
+
+
+class UpdatePathTests(unittest.TestCase):
+    def test_resolves_explicit_download_and_running_exe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            current = root / "ABYSS.exe"
+            download = root / "Updates" / "ABYSS-1.4.0-download.exe"
+            current.write_bytes(b"MZcurrent")
+            download.parent.mkdir()
+            download.write_bytes(b"MZupdated")
+            target, source = _resolve_update_paths(download, current, root)
+            self.assertEqual(target, current.resolve())
+            self.assertEqual(source, download.resolve())
+
+    def test_finds_download_in_updates_folder_when_argument_is_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            current = root / "ABYSS.exe"
+            updates = root / "Updates"
+            current.write_bytes(b"MZcurrent")
+            updates.mkdir()
+            recovered = updates / "ABYSS-1.4.0-download.exe"
+            recovered.write_bytes(b"MZupdated")
+            target, source = _resolve_update_paths(
+                updates / "missing-download.exe", current, root
+            )
+            self.assertEqual(target, current.resolve())
+            self.assertEqual(source, recovered.resolve())
+
+    def test_reports_separately_which_paths_are_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaises(UpdateError) as caught:
+                _resolve_update_paths(
+                    root / "Updates" / "missing.exe",
+                    root / "missing-current.exe",
+                    root,
+                )
+            self.assertIn("Running ABYSS executable not found", str(caught.exception))
+            self.assertIn("Downloaded update not found", str(caught.exception))
 
 
 class ReleaseParsingTests(unittest.TestCase):
