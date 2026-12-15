@@ -195,6 +195,12 @@ class AbyssCoreTests(unittest.TestCase):
         self.manager.set_mod_enabled(record["id"], True)
         expected = self.game_dir / "Content" / "Paks" / "LogicMods" / "ExampleLogicMod" / "ExampleLogicMod.pak"
         self.assertEqual(expected.read_bytes(), b"logic mod")
+        with self.assertRaises(AbyssError):
+            self.manager.uninstall_ue4ss()
+        self.manager.set_mod_enabled(record["id"], False)
+        restored, warnings = self.manager.uninstall_ue4ss()
+        self.assertEqual(warnings, [])
+        self.assertGreater(restored, 0)
 
     def test_unsafe_windows_path_components_are_rejected(self):
         from abyss_core import safe_relative, AbyssError
@@ -244,9 +250,9 @@ class AbyssCoreTests(unittest.TestCase):
         (binary / "Subnautica2.exe").write_bytes(b"exe")
         from abyss_core import resolve_game_paths
         paths = resolve_game_paths(root)
-        self.assertEqual(paths.game_dir, game_dir)
-        self.assertEqual(paths.win64, binary)
-        self.assertEqual(paths.executable, binary / "Subnautica2.exe")
+        self.assertEqual(paths.game_dir, game_dir.resolve())
+        self.assertEqual(paths.win64, binary.resolve())
+        self.assertEqual(paths.executable, (binary / "Subnautica2.exe").resolve())
 
     def test_xbox_wingdk_layout_is_detected_from_outer_folder(self):
         root = Path(self.temp.name) / "XboxGames" / "Subnautica 2"
@@ -256,8 +262,8 @@ class AbyssCoreTests(unittest.TestCase):
         binary.mkdir(parents=True)
         from abyss_core import resolve_game_paths
         paths = resolve_game_paths(root)
-        self.assertEqual(paths.game_dir, game_dir)
-        self.assertEqual(paths.win64, binary)
+        self.assertEqual(paths.game_dir, game_dir.resolve())
+        self.assertEqual(paths.win64, binary.resolve())
         self.assertIsNone(paths.executable)
 
     def test_xbox_win_gdk_is_recognized_as_dependency_target(self):
