@@ -1,0 +1,12 @@
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# PyInstaller outputs
+build/
+dist/
+*.spec
+
+# Local build/update diagnostics
+ABYSS-Build.log
+*.previous

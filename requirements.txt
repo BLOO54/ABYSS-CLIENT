@@ -1,0 +1,2 @@
+# ABYSS CLIENT runtime: Python standard library only (Tkinter included with standard Windows Python).
+# The Windows EXE builder installs PyInstaller inside a temporary virtual environment.

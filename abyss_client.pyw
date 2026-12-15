@@ -1,0 +1,893 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from abyss_updater import (
+    APP_VERSION,
+    UpdateError,
+    download_update,
+    get_latest_release,
+    is_newer_version,
+    normalize_repository,
+    start_self_update,
+)
+
+from abyss_core import (
+    APP_NAME,
+    NEXUS_GAME_URL,
+    SEVEN_ZIP_URL,
+    UE4SS_NEXUS_URL,
+    AbyssError,
+    AbyssManager,
+    launch_game,
+    open_folder,
+)
+
+
+# ABYSS CLIENT uses only Python's standard library. Tkinter ships with the
+# standard Windows Python installer, so no pip packages are required.
+
+COLORS = {
+    "bg": "#07131B",
+    "panel": "#0D202B",
+    "panel2": "#102A37",
+    "panel3": "#153746",
+    "line": "#1D4151",
+    "text": "#EAF5F8",
+    "muted": "#91AEB8",
+    "dim": "#66828D",
+    "accent": "#2BC4C7",
+    "accent_hover": "#4BD9D6",
+    "blue": "#58B9E8",
+    "green": "#67D6A2",
+    "yellow": "#F0C674",
+    "red": "#FF7777",
+}
+
+FONT = "Segoe UI"
+
+
+class AbyssClient:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("ABYSS CLIENT")
+        self.root.geometry("1220x790")
+        self.root.minsize(980, 660)
+        self.root.configure(bg=COLORS["bg"])
+        self.root.option_add("*Font", (FONT, 10))
+
+        self.manager = AbyssManager()
+        if not self.manager.game:
+            try:
+                self.manager.discover_game()
+            except Exception:
+                pass
+
+        self.current_page = "dashboard"
+        self.selected_mod_id = None
+        self.activity: list[str] = []
+        self.page_body: tk.Frame | None = None
+        self.header_title: tk.Label | None = None
+        self.header_subtitle: tk.Label | None = None
+        self.game_path_var = tk.StringVar(value=str(self.manager.game.root) if self.manager.game else "Game folder not set")
+        self.status_var = tk.StringVar(value="Ready")
+        self.mods_tree: ttk.Treeview | None = None
+        self.diag_tree: ttk.Treeview | None = None
+        self.update_button: tk.Button | None = None
+
+        self._configure_styles()
+        self._build_shell()
+        self.show_page("dashboard")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def _configure_styles(self):
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(
+            "Abyss.Treeview",
+            background=COLORS["panel"],
+            fieldbackground=COLORS["panel"],
+            foreground=COLORS["text"],
+            borderwidth=0,
+            rowheight=35,
+            font=(FONT, 10),
+        )
+        style.configure(
+            "Abyss.Treeview.Heading",
+            background=COLORS["panel2"],
+            foreground=COLORS["muted"],
+            relief="flat",
+            font=(FONT, 9, "bold"),
+            padding=(10, 10),
+        )
+        style.map("Abyss.Treeview", background=[("selected", COLORS["panel3"])], foreground=[("selected", COLORS["text"])])
+        style.configure("Abyss.Vertical.TScrollbar", background=COLORS["panel2"], troughcolor=COLORS["bg"], bordercolor=COLORS["bg"], arrowcolor=COLORS["muted"])
+
+    def _build_shell(self):
+        shell = tk.Frame(self.root, bg=COLORS["bg"])
+        shell.pack(fill="both", expand=True)
+
+        self.sidebar = tk.Frame(shell, bg="#091923", width=230)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
+
+        brand = tk.Frame(self.sidebar, bg="#091923")
+        brand.pack(fill="x", padx=22, pady=(25, 28))
+        mark = tk.Canvas(brand, width=38, height=38, bg="#091923", highlightthickness=0)
+        mark.pack(side="left")
+        mark.create_oval(3, 3, 35, 35, outline=COLORS["accent"], width=2)
+        mark.create_arc(8, 9, 30, 29, start=195, extent=150, style="arc", outline=COLORS["blue"], width=2)
+        mark.create_line(19, 6, 19, 32, fill=COLORS["accent"], width=1)
+        brand_text = tk.Frame(brand, bg="#091923")
+        brand_text.pack(side="left", padx=(10, 0))
+        tk.Label(brand_text, text="ABYSS", bg="#091923", fg=COLORS["text"], font=(FONT, 16, "bold")).pack(anchor="w")
+        tk.Label(brand_text, text="MOD CLIENT", bg="#091923", fg=COLORS["accent"], font=(FONT, 8, "bold")).pack(anchor="w")
+
+        tk.Label(self.sidebar, text="WORKSPACE", bg="#091923", fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=23, pady=(0, 9))
+        self.nav_buttons: dict[str, tk.Button] = {}
+        nav_items = [
+            ("dashboard", "◈", "Overview"),
+            ("mods", "▦", "My Mods"),
+            ("dependencies", "⬡", "Dependencies"),
+            ("diagnostics", "⌁", "Diagnostics"),
+        ]
+        for key, glyph, label in nav_items:
+            button = tk.Button(
+                self.sidebar,
+                text=f"  {glyph}     {label}",
+                anchor="w",
+                command=lambda page=key: self.show_page(page),
+                bg="#091923",
+                fg=COLORS["muted"],
+                activebackground=COLORS["panel2"],
+                activeforeground=COLORS["text"],
+                relief="flat",
+                bd=0,
+                padx=14,
+                pady=12,
+                font=(FONT, 10, "bold"),
+                cursor="hand2",
+            )
+            button.pack(fill="x", padx=12, pady=2)
+            self.nav_buttons[key] = button
+
+        spacer = tk.Frame(self.sidebar, bg="#091923")
+        spacer.pack(fill="both", expand=True)
+
+        game_card = tk.Frame(self.sidebar, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1)
+        game_card.pack(fill="x", padx=14, pady=(10, 18))
+        tk.Label(game_card, text="GAME STATUS", bg=COLORS["panel"], fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(anchor="w", padx=12, pady=(11, 5))
+        game_row = tk.Frame(game_card, bg=COLORS["panel"])
+        game_row.pack(fill="x", padx=12, pady=(0, 7))
+        self.game_dot = tk.Label(game_row, text="●", bg=COLORS["panel"], fg=COLORS["green"] if self.manager.game else COLORS["yellow"], font=(FONT, 9))
+        self.game_dot.pack(side="left")
+        self.game_status_label = tk.Label(game_row, text="Detected" if self.manager.game else "Not configured", bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 9, "bold"))
+        self.game_status_label.pack(side="left", padx=6)
+        tk.Button(game_card, text="Game settings  ↗", command=lambda: self.show_page("diagnostics"), bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"], activeforeground=COLORS["accent_hover"], relief="flat", bd=0, anchor="w", cursor="hand2", font=(FONT, 8, "bold")).pack(fill="x", padx=12, pady=(0, 11))
+
+        main = tk.Frame(shell, bg=COLORS["bg"])
+        main.pack(side="left", fill="both", expand=True)
+
+        topbar = tk.Frame(main, bg=COLORS["bg"], height=86)
+        topbar.pack(fill="x", padx=34, pady=(20, 0))
+        topbar.pack_propagate(False)
+        title_area = tk.Frame(topbar, bg=COLORS["bg"])
+        title_area.pack(side="left", fill="y")
+        self.header_title = tk.Label(title_area, text="Overview", bg=COLORS["bg"], fg=COLORS["text"], font=(FONT, 21, "bold"))
+        self.header_title.pack(anchor="w", pady=(2, 1))
+        self.header_subtitle = tk.Label(title_area, text="Your Subnautica 2 mod setup, at a glance.", bg=COLORS["bg"], fg=COLORS["muted"], font=(FONT, 9))
+        self.header_subtitle.pack(anchor="w")
+
+        launch_btn = self._button(topbar, "▶  LAUNCH GAME", self.launch, primary=True, padx=18, pady=10)
+        launch_btn.pack(side="right", pady=12)
+        folder_btn = self._button(topbar, "OPEN GAME FOLDER", self.open_game_folder, secondary=True, padx=13, pady=10)
+        folder_btn.pack(side="right", padx=(0, 9), pady=12)
+        self.update_button = self._button(topbar, "CHECK FOR UPDATES", self.check_for_updates, secondary=True, padx=13, pady=10)
+        self.update_button.pack(side="right", padx=(0, 9), pady=12)
+
+        self.page_host = tk.Frame(main, bg=COLORS["bg"])
+        self.page_host.pack(fill="both", expand=True, padx=34, pady=(12, 10))
+
+        statusbar = tk.Frame(main, bg="#091923", height=32)
+        statusbar.pack(fill="x", side="bottom")
+        statusbar.pack_propagate(False)
+        self.status_label = tk.Label(statusbar, textvariable=self.status_var, bg="#091923", fg=COLORS["muted"], font=(FONT, 8))
+        self.status_label.pack(side="left", padx=18)
+        tk.Label(statusbar, text="ABYSS CLIENT  •  LOCAL MOD MANAGEMENT", bg="#091923", fg=COLORS["dim"], font=(FONT, 8, "bold")).pack(side="right", padx=18)
+
+    def _button(self, parent, text, command, primary=False, secondary=False, padx=13, pady=9):
+        if primary:
+            bg, fg, active = COLORS["accent"], "#06222A", COLORS["accent_hover"]
+        elif secondary:
+            bg, fg, active = COLORS["panel2"], COLORS["text"], COLORS["panel3"]
+        else:
+            bg, fg, active = COLORS["panel"], COLORS["muted"], COLORS["panel2"]
+        return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=active, activeforeground=fg, relief="flat", bd=0, padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"))
+
+    def _label(self, parent, text, size=10, color=None, bold=False, **kwargs):
+        return tk.Label(parent, text=text, bg=kwargs.pop("bg", COLORS["panel"]), fg=color or COLORS["text"], font=(FONT, size, "bold" if bold else "normal"), **kwargs)
+
+    def _card(self, parent, padx=18, pady=16):
+        frame = tk.Frame(parent, bg=COLORS["panel"], highlightbackground=COLORS["line"], highlightthickness=1)
+        frame.configure(padx=padx, pady=pady)
+        return frame
+
+    def _clear_page(self):
+        for child in self.page_host.winfo_children():
+            child.destroy()
+
+    def _set_status(self, message: str):
+        self.status_var.set(message)
+        self.root.update_idletasks()
+
+    def _log(self, message: str):
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.activity.append(f"[{stamp}] {message}")
+        self.activity = self.activity[-100:]
+        self._set_status(message)
+
+    def _update_game_indicator(self):
+        exists = self.manager.game is not None
+        self.game_dot.configure(fg=COLORS["green"] if exists else COLORS["yellow"])
+        self.game_status_label.configure(text="Detected" if exists else "Not configured")
+        self.game_path_var.set(str(self.manager.game.root) if exists else "Game folder not set")
+
+    def show_page(self, page: str):
+        self.current_page = page
+        self.selected_mod_id = None
+        for key, button in self.nav_buttons.items():
+            if key == page:
+                button.configure(bg=COLORS["panel2"], fg=COLORS["text"])
+            else:
+                button.configure(bg="#091923", fg=COLORS["muted"])
+        titles = {
+            "dashboard": ("Overview", "Your Subnautica 2 mod setup, at a glance."),
+            "mods": ("My Mods", "Install, enable, disable, and safely remove your mods."),
+            "dependencies": ("Dependencies", "Set up the game-side components mods rely on."),
+            "diagnostics": ("Diagnostics & Settings", "Check your game folder and troubleshoot the setup."),
+        }
+        if self.header_title and self.header_subtitle:
+            self.header_title.configure(text=titles[page][0])
+            self.header_subtitle.configure(text=titles[page][1])
+        self._clear_page()
+        if page == "dashboard":
+            self._render_dashboard()
+        elif page == "mods":
+            self._render_mods()
+        elif page == "dependencies":
+            self._render_dependencies()
+        else:
+            self._render_diagnostics()
+
+    def _render_dashboard(self):
+        body = self.page_host
+        body.grid_columnconfigure(0, weight=3)
+        body.grid_columnconfigure(1, weight=2)
+        body.grid_rowconfigure(1, weight=1)
+
+        hero = tk.Frame(body, bg="#103442", highlightbackground="#1B5863", highlightthickness=1, height=190)
+        hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 16))
+        hero.grid_propagate(False)
+        left = tk.Frame(hero, bg="#103442")
+        left.pack(side="left", fill="both", expand=True, padx=26, pady=22)
+        self._label(left, "SUBNAUTICA 2  /  MOD CONTROL", 8, COLORS["accent"], True, bg="#103442").pack(anchor="w")
+        self._label(left, "Make the ocean\nyour own.", 24, COLORS["text"], True, bg="#103442", justify="left").pack(anchor="w", pady=(8, 5))
+        desc = "One place to launch the game, organize your mods, and set up the tools they need."
+        self._label(left, desc, 9, "#B6D0D8", bg="#103442", wraplength=520, justify="left").pack(anchor="w")
+        right = tk.Frame(hero, bg="#103442")
+        right.pack(side="right", padx=30, pady=27)
+        # Minimal underwater sonar graphic drawn with Canvas.
+        sonar = tk.Canvas(right, width=142, height=142, bg="#103442", highlightthickness=0)
+        sonar.pack()
+        for inset, color in [(4, "#236273"), (22, "#1D5967"), (42, "#194D5D")]:
+            sonar.create_oval(inset, inset, 142-inset, 142-inset, outline=color, width=1)
+        sonar.create_line(71, 8, 71, 134, fill="#276A78")
+        sonar.create_line(8, 71, 134, 71, fill="#276A78")
+        sonar.create_arc(8, 8, 134, 134, start=215, extent=105, style="arc", outline=COLORS["accent"], width=2)
+        sonar.create_oval(91, 43, 99, 51, fill=COLORS["accent"], outline="")
+        sonar.create_oval(44, 91, 50, 97, fill=COLORS["blue"], outline="")
+        sonar.create_oval(67, 68, 75, 76, fill=COLORS["text"], outline="")
+
+        mods = self.manager.mods
+        enabled = sum(1 for m in mods if m.get("enabled"))
+        all_view = len(mods) + len(self.manager.external_mods())
+        stats = tk.Frame(body, bg=COLORS["bg"])
+        stats.grid(row=1, column=0, sticky="nsew", padx=(0, 9))
+        for c in range(3):
+            stats.grid_columnconfigure(c, weight=1)
+        for col, number, label, sub in [
+            (0, str(all_view), "MODS DETECTED", "Managed + external"),
+            (1, str(enabled), "ENABLED", "Managed by ABYSS"),
+            (2, "Ready" if self.manager.game else "Setup", "GAME STATUS", "Install path" if self.manager.game else "Choose game folder"),
+        ]:
+            card = self._card(stats, padx=14, pady=14)
+            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 0 if col == 2 else 6))
+            self._label(card, number, 20, COLORS["accent"] if col != 2 else (COLORS["green"] if self.manager.game else COLORS["yellow"]), True).pack(anchor="w")
+            self._label(card, label, 8, COLORS["muted"], True).pack(anchor="w", pady=(4, 2))
+            self._label(card, sub, 8, COLORS["dim"]).pack(anchor="w")
+
+        setup = self._card(body, padx=18, pady=17)
+        setup.grid(row=1, column=1, sticky="nsew", padx=(9, 0))
+        self._label(setup, "QUICK SETUP", 8, COLORS["accent"], True).pack(anchor="w")
+        self._label(setup, "Get ready to dive", 14, COLORS["text"], True).pack(anchor="w", pady=(7, 11))
+        steps = [
+            ("01", "Set game folder", "Find your Subnautica 2 install."),
+            ("02", "Install dependencies", "UE4SS is needed for script mods."),
+            ("03", "Add your mods", "Import a ZIP or extracted folder."),
+        ]
+        for code, title, sub in steps:
+            row = tk.Frame(setup, bg=COLORS["panel"])
+            row.pack(fill="x", pady=4)
+            self._label(row, code, 9, COLORS["accent"], True).pack(side="left", anchor="n", padx=(0, 10))
+            col = tk.Frame(row, bg=COLORS["panel"])
+            col.pack(side="left", fill="x", expand=True)
+            self._label(col, title, 9, COLORS["text"], True).pack(anchor="w")
+            self._label(col, sub, 8, COLORS["muted"]).pack(anchor="w")
+        action_row = tk.Frame(setup, bg=COLORS["panel"])
+        action_row.pack(fill="x", pady=(12, 0))
+        self._button(action_row, "SET GAME FOLDER", self.choose_game_folder, primary=True, padx=10, pady=9).pack(side="left")
+        self._button(action_row, "VIEW DEPENDENCIES", lambda: self.show_page("dependencies"), secondary=True, padx=10, pady=9).pack(side="left", padx=7)
+
+        recent = self._card(body, padx=18, pady=13)
+        recent.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(15, 0))
+        top = tk.Frame(recent, bg=COLORS["panel"])
+        top.pack(fill="x")
+        self._label(top, "RECENT MOD ACTIVITY", 8, COLORS["muted"], True).pack(side="left")
+        tk.Button(top, text="View all  →", command=lambda: self.show_page("mods"), bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"], activeforeground=COLORS["accent_hover"], relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold")).pack(side="right")
+        display = self.activity[-2:] or ["ABYSS CLIENT is ready. Set your game folder to get started."]
+        for line in display:
+            self._label(recent, "•  " + line, 8, COLORS["muted"], bg=COLORS["panel"], anchor="w").pack(fill="x", pady=(7, 0))
+
+    def _render_mods(self):
+        body = self.page_host
+        body.grid_rowconfigure(1, weight=1)
+        body.grid_columnconfigure(0, weight=1)
+        intro = tk.Frame(body, bg=COLORS["bg"])
+        intro.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        self._label(intro, "Your installed collection", 14, COLORS["text"], True, bg=COLORS["bg"]).pack(side="left")
+        self._button(intro, "+  INSTALL MOD", self.install_mod_dialog, primary=True, padx=16, pady=10).pack(side="right")
+        table_card = self._card(body, padx=10, pady=10)
+        table_card.grid(row=1, column=0, sticky="nsew")
+        table_card.grid_rowconfigure(0, weight=1)
+        table_card.grid_columnconfigure(0, weight=1)
+        cols = ("name", "type", "status", "source", "files")
+        tree = ttk.Treeview(table_card, columns=cols, show="headings", style="Abyss.Treeview", selectmode="browse")
+        self.mods_tree = tree
+        headings = {"name": "MOD NAME", "type": "TYPE", "status": "STATUS", "source": "MANAGED BY", "files": "FILES"}
+        widths = {"name": 330, "type": 100, "status": 115, "source": 125, "files": 70}
+        for col in cols:
+            tree.heading(col, text=headings[col])
+            tree.column(col, width=widths[col], anchor="w", stretch=(col == "name"))
+        tree.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(table_card, orient="vertical", command=tree.yview, style="Abyss.Vertical.TScrollbar")
+        scroll.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=scroll.set)
+        tree.tag_configure("enabled", foreground=COLORS["green"])
+        tree.tag_configure("external", foreground=COLORS["muted"])
+        tree.tag_configure("disabled", foreground=COLORS["yellow"])
+        tree.bind("<<TreeviewSelect>>", self.on_mod_select)
+        self._populate_mods()
+
+        actions = tk.Frame(body, bg=COLORS["bg"])
+        actions.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        self._button(actions, "ENABLE", self.enable_selected, secondary=True).pack(side="left")
+        self._button(actions, "DISABLE", self.disable_selected, secondary=True).pack(side="left", padx=7)
+        self._button(actions, "UNINSTALL", self.remove_selected, secondary=True).pack(side="left")
+        self._button(actions, "REFRESH", self.refresh_mods, secondary=True).pack(side="right")
+        note = self._label(body, "External mods are detected for visibility. ABYSS only toggles/removes files it installed and recorded.", 8, COLORS["dim"], bg=COLORS["bg"])
+        note.grid(row=3, column=0, sticky="w", pady=(8, 0))
+
+    def _populate_mods(self):
+        if not self.mods_tree:
+            return
+        tree = self.mods_tree
+        for item in tree.get_children():
+            tree.delete(item)
+        self.selected_mod_id = None
+        for mod in self.manager.mods:
+            status = "Enabled" if mod.get("enabled") else "Disabled"
+            tag = "enabled" if mod.get("enabled") else "disabled"
+            tree.insert("", "end", iid=mod["id"], values=(mod.get("name", "Unnamed"), mod.get("type", "Unknown"), status, "ABYSS", len(mod.get("files", []))), tags=(tag,))
+        for mod in self.manager.external_mods():
+            tree.insert("", "end", iid=mod["id"], values=(mod["name"], mod["type"], "Detected", "External", mod["file_count"]), tags=("external",))
+
+    def on_mod_select(self, _event=None):
+        if not self.mods_tree:
+            return
+        selected = self.mods_tree.selection()
+        self.selected_mod_id = selected[0] if selected else None
+
+    def _selected_managed(self):
+        if not self.selected_mod_id:
+            messagebox.showinfo("Select a mod", "Choose a mod from the list first.", parent=self.root)
+            return None
+        mod = next((m for m in self.manager.mods if m.get("id") == self.selected_mod_id), None)
+        if not mod:
+            messagebox.showinfo("External mod", "This mod is already in the game folder, but ABYSS did not install it. To avoid deleting files it doesn't own, ABYSS leaves external mods alone.", parent=self.root)
+            return None
+        return mod
+
+    def install_mod_dialog(self):
+        choice = messagebox.askyesnocancel(
+            "Install a mod",
+            "Choose how to add a mod:\n\nYes  — select a ZIP / 7Z / RAR archive\nNo   — select an extracted mod folder\nCancel — go back",
+            parent=self.root,
+        )
+        if choice is None:
+            return
+        if choice:
+            source = filedialog.askopenfilename(
+                parent=self.root,
+                title="Select a Subnautica 2 mod archive",
+                filetypes=[("Mod archives", "*.zip *.7z *.rar"), ("ZIP archives", "*.zip"), ("All files", "*.*")],
+            )
+        else:
+            source = filedialog.askdirectory(parent=self.root, title="Select the extracted mod folder")
+        if not source:
+            return
+        try:
+            self._set_status("Importing mod…")
+            self.root.update_idletasks()
+            record = self.manager.install_mod(source, enable_after=None)
+            state = "enabled" if record.get("enabled") else "added, but left disabled"
+            self._log(f"Imported {record['name']} ({state}).")
+            self._populate_mods()
+            if record.get("type") in ("UE4SS", "Mixed") and not self.manager.ue4ss_installed():
+                messagebox.showinfo(
+                    "UE4SS dependency needed",
+                    f"{record['name']} was added to your library but left disabled.\n\nInstall the Subnautica 2 UE4SS package in Dependencies, then enable this mod.",
+                    parent=self.root,
+                )
+            else:
+                messagebox.showinfo("Mod imported", f"{record['name']} was {state}.", parent=self.root)
+        except Exception as exc:
+            self._log(f"Import failed: {exc}")
+            messagebox.showerror("Couldn't install mod", str(exc), parent=self.root)
+        finally:
+            self._set_status("Ready")
+
+    def enable_selected(self):
+        mod = self._selected_managed()
+        if not mod:
+            return
+        try:
+            self.manager.set_mod_enabled(mod["id"], True)
+            self._log(f"Enabled {mod['name']}.")
+            self._populate_mods()
+        except Exception as exc:
+            messagebox.showerror("Couldn't enable mod", str(exc), parent=self.root)
+
+    def disable_selected(self):
+        mod = self._selected_managed()
+        if not mod:
+            return
+        if not messagebox.askyesno("Disable mod", f"Disable {mod['name']}?", parent=self.root):
+            return
+        try:
+            self.manager.set_mod_enabled(mod["id"], False)
+            self._log(f"Disabled {mod['name']}.")
+        except Exception as exc:
+            messagebox.showwarning("Mod disabled with a warning", str(exc), parent=self.root)
+        self._populate_mods()
+
+    def remove_selected(self):
+        mod = self._selected_managed()
+        if not mod:
+            return
+        if not messagebox.askyesno("Uninstall mod", f"Remove {mod['name']} from ABYSS and remove its managed game files?\n\nYour original game files and saves are not touched.", parent=self.root):
+            return
+        try:
+            self.manager.remove_mod(mod["id"])
+            self._log(f"Uninstalled {mod['name']}.")
+            self._populate_mods()
+        except Exception as exc:
+            messagebox.showerror("Couldn't uninstall mod", str(exc), parent=self.root)
+
+    def refresh_mods(self):
+        self._populate_mods()
+        self._log("Mod list refreshed.")
+
+    def _render_dependencies(self):
+        body = self.page_host
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_columnconfigure(1, weight=1)
+        body.grid_rowconfigure(1, weight=1)
+
+        banner = tk.Frame(body, bg="#103442", highlightbackground="#1B5863", highlightthickness=1)
+        banner.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 15))
+        banner.configure(padx=18, pady=15)
+        self._label(banner, "DEPENDENCY SETUP", 8, COLORS["accent"], True, bg="#103442").pack(anchor="w")
+        self._label(banner, "Install the right tools once. Then add the mods you want.", 13, COLORS["text"], True, bg="#103442").pack(anchor="w", pady=(5, 2))
+        self._label(banner, "PAK mods usually don't need UE4SS. UE4SS script / DLL mods do.", 9, "#B6D0D8", bg="#103442").pack(anchor="w")
+
+        ue4ss = self._card(body, padx=20, pady=18)
+        ue4ss.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        head = tk.Frame(ue4ss, bg=COLORS["panel"])
+        head.pack(fill="x")
+        self._label(head, "01  /  UE4SS FOR SUBNAUTICA 2", 8, COLORS["accent"], True).pack(side="left")
+        installed = self.manager.ue4ss_installed()
+        self._label(ue4ss, "Installed" if installed else "Not installed", 19, COLORS["green"] if installed else COLORS["yellow"], True).pack(anchor="w", pady=(13, 3))
+        self._label(ue4ss, "Needed for UE4SS Lua and DLL mods. Not needed for PAK-only mods.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
+        self._label(ue4ss, "Use the Subnautica 2-specific UE4SS package from Nexus Mods. The generic GitHub build is not compatible.", 8, COLORS["yellow"], wraplength=420, justify="left").pack(anchor="w", pady=(11, 13))
+        row = tk.Frame(ue4ss, bg=COLORS["panel"])
+        row.pack(fill="x")
+        self._button(row, "OPEN DOWNLOAD PAGE  ↗", lambda: webbrowser.open(UE4SS_NEXUS_URL), primary=True, padx=12, pady=10).pack(side="left")
+        self._button(row, "INSTALL DOWNLOADED ZIP", self.install_ue4ss_dialog, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
+        if installed:
+            self._button(ue4ss, "UNINSTALL UE4SS", self.uninstall_ue4ss, secondary=True, padx=12, pady=8).pack(anchor="w", pady=(12, 0))
+        self._label(ue4ss, "ABYSS backs up any files it replaces and can restore them when you uninstall this dependency.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(13, 0))
+
+        seven = self._card(body, padx=20, pady=18)
+        seven.grid(row=1, column=1, sticky="nsew", padx=(8, 0))
+        self._label(seven, "02  /  ARCHIVE SUPPORT", 8, COLORS["accent"], True).pack(anchor="w")
+        seven_installed = self.manager.seven_zip_installed()
+        self._label(seven, "7-Zip installed" if seven_installed else "7-Zip optional", 19, COLORS["green"] if seven_installed else COLORS["text"], True).pack(anchor="w", pady=(13, 3))
+        self._label(seven, "ABYSS can open ZIP files without extra software. 7-Zip adds support for .7z and .rar mod archives.", 9, COLORS["muted"], wraplength=420, justify="left").pack(anchor="w")
+        self._label(seven, "You can keep using ZIP downloads and skip 7-Zip entirely.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(12, 15))
+        row2 = tk.Frame(seven, bg=COLORS["panel"])
+        row2.pack(fill="x")
+        self._button(row2, "OPEN 7-ZIP WEBSITE  ↗", lambda: webbrowser.open(SEVEN_ZIP_URL), secondary=True, padx=12, pady=10).pack(side="left")
+        if not seven_installed and os.name == "nt":
+            self._button(row2, "INSTALL WITH WINGET", self.install_7zip_winget, secondary=True, padx=12, pady=10).pack(side="left", padx=7)
+        self._label(seven, "No background services are installed by ABYSS. 7-Zip is only used when you import those archive types.", 8, COLORS["dim"], wraplength=420, justify="left").pack(anchor="w", pady=(18, 0))
+
+        note = self._card(body, padx=18, pady=14)
+        note.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(15, 0))
+        self._label(note, "MOD-SPECIFIC DEPENDENCIES", 8, COLORS["accent"], True).pack(anchor="w")
+        self._label(note, "Some mods require another mod or a specific game version. ABYSS will show what it can verify, but mod authors' descriptions remain the source of truth for requirements that are not included inside the mod package.", 8, COLORS["muted"], wraplength=900, justify="left").pack(anchor="w", pady=(6, 0))
+
+    def install_ue4ss_dialog(self):
+        if not self.manager.game:
+            messagebox.showwarning("Game folder required", "Set the Subnautica 2 game folder in Diagnostics first.", parent=self.root)
+            return
+        archive = filedialog.askopenfilename(
+            parent=self.root,
+            title="Select the Subnautica 2 UE4SS package you downloaded",
+            filetypes=[("UE4SS package", "*.zip *.7z *.rar"), ("All files", "*.*")],
+        )
+        if not archive:
+            return
+        try:
+            self._set_status("Installing UE4SS and backing up existing files…")
+            count = self.manager.import_ue4ss_dependency(archive)
+            self._log(f"Installed Subnautica 2 UE4SS ({count} files).")
+            messagebox.showinfo("UE4SS installed", f"Subnautica 2 UE4SS was installed.\n\n{count} files copied. Any replaced files were backed up by ABYSS.", parent=self.root)
+            self.show_page("dependencies")
+        except Exception as exc:
+            self._log(f"UE4SS install failed: {exc}")
+            messagebox.showerror("Couldn't install UE4SS", str(exc), parent=self.root)
+        finally:
+            self._set_status("Ready")
+
+    def uninstall_ue4ss(self):
+        if not messagebox.askyesno("Uninstall UE4SS", "Remove the UE4SS files ABYSS installed and restore any files it backed up?\n\nUE4SS script mods must be disabled first.", parent=self.root):
+            return
+        try:
+            restored, warnings = self.manager.uninstall_ue4ss()
+            self._log("Uninstalled UE4SS and restored backups where possible.")
+            message = f"UE4SS was uninstalled. {restored} original files restored."
+            if warnings:
+                message += "\n\nSome files were left untouched for safety:\n" + "\n".join(warnings)
+            messagebox.showinfo("UE4SS removed", message, parent=self.root)
+            self.show_page("dependencies")
+        except Exception as exc:
+            messagebox.showerror("Couldn't uninstall UE4SS", str(exc), parent=self.root)
+
+    def install_7zip_winget(self):
+        winget = shutil_which("winget")
+        if not winget:
+            messagebox.showwarning("winget not found", "Install 7-Zip from the official website instead.", parent=self.root)
+            return
+        if not messagebox.askyesno("Install 7-Zip", "This will run the Windows Package Manager to install 7-Zip. Continue?", parent=self.root):
+            return
+        try:
+            self._set_status("Installing 7-Zip with Windows Package Manager…")
+            self.root.update_idletasks()
+            result = subprocess.run([winget, "install", "--id", "7zip.7zip", "-e", "--accept-package-agreements", "--accept-source-agreements"], capture_output=True, text=True, timeout=600)
+            if result.returncode not in (0, 3010):
+                raise AbyssError((result.stderr or result.stdout or "winget returned an error")[-1500:])
+            self._log("7-Zip installation completed.")
+            messagebox.showinfo("7-Zip", "7-Zip installation completed. Restart ABYSS CLIENT if it doesn't show as installed yet.", parent=self.root)
+            self.show_page("dependencies")
+        except Exception as exc:
+            messagebox.showerror("Couldn't install 7-Zip", str(exc), parent=self.root)
+        finally:
+            self._set_status("Ready")
+
+    def _render_diagnostics(self):
+        body = self.page_host
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_rowconfigure(2, weight=1)
+
+        path_card = self._card(body, padx=18, pady=16)
+        path_card.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        self._label(path_card, "GAME INSTALLATION", 8, COLORS["accent"], True).pack(anchor="w")
+        self._label(path_card, "Subnautica 2 folder", 13, COLORS["text"], True).pack(anchor="w", pady=(6, 3))
+        path_row = tk.Frame(path_card, bg=COLORS["panel"])
+        path_row.pack(fill="x", pady=(7, 0))
+        path_entry = tk.Entry(path_row, textvariable=self.game_path_var, bg=COLORS["panel2"], fg=COLORS["text"], insertbackground=COLORS["text"], relief="flat", bd=0, font=(FONT, 9))
+        path_entry.pack(side="left", fill="x", expand=True, ipady=10, padx=(0, 8))
+        self._button(path_row, "BROWSE", self.choose_game_folder, secondary=True, padx=14, pady=9).pack(side="left")
+        self._button(path_row, "AUTO-DETECT", self.auto_detect_game, secondary=True, padx=14, pady=9).pack(side="left", padx=(7, 0))
+
+        diag_card = self._card(body, padx=10, pady=10)
+        diag_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        columns = ("item", "status", "details")
+        tree = ttk.Treeview(diag_card, columns=columns, show="headings", height=6, style="Abyss.Treeview")
+        self.diag_tree = tree
+        for col, label, width in [("item", "CHECK", 175), ("status", "STATUS", 135), ("details", "DETAILS", 670)]:
+            tree.heading(col, text=label)
+            tree.column(col, width=width, anchor="w", stretch=(col == "details"))
+        tree.pack(fill="x", expand=True)
+        tree.tag_configure("good", foreground=COLORS["green"])
+        tree.tag_configure("warn", foreground=COLORS["yellow"])
+        tree.tag_configure("bad", foreground=COLORS["red"])
+        self._populate_diagnostics()
+
+        bottom = tk.Frame(body, bg=COLORS["bg"])
+        bottom.grid(row=2, column=0, sticky="nsew")
+        bottom.grid_columnconfigure(0, weight=1)
+        bottom.grid_rowconfigure(0, weight=1)
+        log_card = self._card(bottom, padx=16, pady=13)
+        log_card.grid(row=0, column=0, sticky="nsew")
+        self._label(log_card, "ACTIVITY LOG", 8, COLORS["accent"], True).pack(anchor="w")
+        log_text = tk.Text(log_card, height=8, bg="#091923", fg=COLORS["muted"], insertbackground=COLORS["text"], relief="flat", bd=0, font=("Consolas", 8), wrap="word")
+        log_text.pack(fill="both", expand=True, pady=(9, 0))
+        lines = self.activity[-40:] or ["ABYSS CLIENT initialized.", "No errors reported in this session."]
+        log_text.insert("1.0", "\n".join(lines))
+        log_text.configure(state="disabled")
+        buttons = tk.Frame(body, bg=COLORS["bg"])
+        buttons.grid(row=3, column=0, sticky="ew", pady=(12, 0))
+        self._button(buttons, "OPEN ABYSS DATA", lambda: open_folder(self.manager.data_dir), secondary=True).pack(side="left")
+        self._button(buttons, "OPEN GAME FOLDER", self.open_game_folder, secondary=True).pack(side="left", padx=7)
+        self._button(buttons, "OPEN UE4SS MODS", self.open_ue4ss_folder, secondary=True).pack(side="left")
+        self._button(buttons, "GITHUB UPDATE SETTINGS", self.configure_update_repo, secondary=True).pack(side="left", padx=7)
+        self._button(buttons, "REMOVE ALL ABYSS-MANAGED FILES", self.remove_all_managed, secondary=True).pack(side="right")
+
+    def _populate_diagnostics(self):
+        if not self.diag_tree:
+            return
+        tree = self.diag_tree
+        for item in tree.get_children():
+            tree.delete(item)
+        for name, status, details in self.manager.diagnostics():
+            tag = "good"
+            if status.lower() in ("not set", "not found", "not installed", "optional / missing"):
+                tag = "warn"
+            tree.insert("", "end", values=(name, status, details), tags=(tag,))
+
+    def configure_update_repo(self):
+        current = str(self.manager.settings.get("github_repo", ""))
+        value = simpledialog.askstring(
+            "GitHub update settings",
+            "Enter your public GitHub repository as username/repository.\n\n"
+            "Example: yourname/ABYSS-Client\n"
+            "You can also paste the HTTPS GitHub repository URL.",
+            initialvalue=current,
+            parent=self.root,
+        )
+        if value is None:
+            return False
+        try:
+            repo = normalize_repository(value)
+            self.manager.settings["github_repo"] = repo
+            self.manager.save()
+            self._log(f"GitHub update source saved: {repo}")
+            messagebox.showinfo(
+                "GitHub updates configured",
+                f"ABYSS will check stable releases from:\n{repo}\n\n"
+                "The repository needs a published release containing ABYSS.exe and a SHA-256 checksum (GitHub asset digest or SHA256SUMS.txt).",
+                parent=self.root,
+            )
+            return True
+        except UpdateError as exc:
+            messagebox.showerror("Invalid GitHub repository", str(exc), parent=self.root)
+            return False
+        except Exception as exc:
+            messagebox.showerror("Couldn't save update settings", str(exc), parent=self.root)
+            return False
+
+    def check_for_updates(self):
+        repo = str(self.manager.settings.get("github_repo", "")).strip()
+        if not repo:
+            if not self.configure_update_repo():
+                return
+            repo = str(self.manager.settings.get("github_repo", "")).strip()
+
+        if self.update_button:
+            self.update_button.configure(state="disabled", text="CHECKING…")
+        self._set_status("Checking GitHub for ABYSS updates…")
+        threading.Thread(target=self._check_update_worker, args=(repo,), daemon=True).start()
+
+    def _schedule_ui(self, callback):
+        try:
+            self.root.after(0, callback)
+        except tk.TclError:
+            pass
+
+    def _check_update_worker(self, repo: str):
+        try:
+            release = get_latest_release(repo)
+            newer = is_newer_version(release.version, APP_VERSION)
+            self._schedule_ui(lambda: self._finish_update_check(release, newer, None))
+        except Exception as exc:
+            self._schedule_ui(lambda error=str(exc): self._finish_update_check(None, False, error))
+
+    def _finish_update_check(self, release, newer: bool, error: str | None):
+        if self.update_button:
+            self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
+        self._set_status("Ready")
+        if error:
+            self._log(f"Update check failed: {error}")
+            messagebox.showerror("Couldn't check for updates", error, parent=self.root)
+            return
+        if not release:
+            return
+        if not newer:
+            self._log(f"ABYSS CLIENT {APP_VERSION} is up to date.")
+            messagebox.showinfo(
+                "You're up to date",
+                f"You're running ABYSS CLIENT {APP_VERSION}.\n"
+                f"The latest stable release is {release.tag}.",
+                parent=self.root,
+            )
+            return
+
+        self._log(f"Update available: {release.tag}")
+        notes = release.notes.strip()
+        if len(notes) > 900:
+            notes = notes[:900].rstrip() + "…"
+        message = f"A new ABYSS CLIENT version is available.\n\nInstalled: {APP_VERSION}\nLatest: {release.tag}\n"
+        if notes:
+            message += f"\nRelease notes:\n{notes}\n"
+        message += "\nDownload, verify, and install this update now? ABYSS will close and restart."
+        if not messagebox.askyesno("ABYSS update available", message, parent=self.root):
+            webbrowser.open(release.release_url)
+            return
+
+        if not getattr(sys, "frozen", False):
+            messagebox.showinfo(
+                "Packaged app required",
+                "The GitHub release is available, but one-click replacement only works from the built ABYSS.exe.\n\n"
+                "I'll open the release page so you can review it.",
+                parent=self.root,
+            )
+            webbrowser.open(release.release_url)
+            return
+
+        if self.update_button:
+            self.update_button.configure(state="disabled", text="DOWNLOADING…")
+        self._set_status(f"Downloading ABYSS {release.tag}…")
+        threading.Thread(target=self._download_update_worker, args=(release,), daemon=True).start()
+
+    def _download_update_worker(self, release):
+        try:
+            downloaded = download_update(release, self.manager.data_dir)
+            self._schedule_ui(lambda: self._install_downloaded_update(downloaded, release))
+        except Exception as exc:
+            self._schedule_ui(lambda error=str(exc): self._finish_update_download_error(error))
+
+    def _finish_update_download_error(self, error: str):
+        if self.update_button:
+            self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
+        self._set_status("Ready")
+        self._log(f"Update download failed: {error}")
+        messagebox.showerror("Update couldn't be installed", error, parent=self.root)
+
+    def _install_downloaded_update(self, downloaded: Path, release):
+        try:
+            self.manager.save()
+            start_self_update(downloaded, Path(sys.executable), self.manager.data_dir)
+            self._set_status(f"Installing ABYSS {release.tag}…")
+            self.root.destroy()
+        except Exception as exc:
+            if self.update_button:
+                self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
+            self._set_status("Ready")
+            messagebox.showerror("Couldn't start the installer", str(exc), parent=self.root)
+
+    def choose_game_folder(self):
+        folder = filedialog.askdirectory(parent=self.root, title="Select your Subnautica 2 installation folder")
+        if not folder:
+            return
+        try:
+            game = self.manager.set_game(folder)
+            self._update_game_indicator()
+            self._log(f"Game folder set: {game.root}")
+            if self.current_page == "diagnostics":
+                self.show_page("diagnostics")
+            else:
+                self.show_page("dashboard")
+        except Exception as exc:
+            messagebox.showerror("Game folder not recognized", str(exc), parent=self.root)
+
+    def auto_detect_game(self):
+        game = self.manager.discover_game()
+        if game:
+            self._update_game_indicator()
+            self._log(f"Auto-detected Subnautica 2: {game.root}")
+            messagebox.showinfo("Game found", f"Subnautica 2 was found at:\n{game.root}", parent=self.root)
+        else:
+            messagebox.showwarning("Game not found", "I couldn't auto-detect Subnautica 2. Use Browse to select its install folder.", parent=self.root)
+        self.show_page("diagnostics")
+
+    def launch(self):
+        if not self.manager.game:
+            messagebox.showwarning("Game folder required", "Set your Subnautica 2 folder first.", parent=self.root)
+            self.show_page("diagnostics")
+            return
+        try:
+            launch_game(self.manager.game)
+            self._log("Launching Subnautica 2 through Steam.")
+        except Exception as exc:
+            messagebox.showerror("Couldn't launch game", str(exc), parent=self.root)
+
+    def open_game_folder(self):
+        if not self.manager.game:
+            messagebox.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
+            return
+        try:
+            open_folder(self.manager.game.root)
+        except Exception as exc:
+            messagebox.showerror("Couldn't open folder", str(exc), parent=self.root)
+
+    def open_ue4ss_folder(self):
+        if not self.manager.game:
+            messagebox.showinfo("Game folder not set", "Set your game folder first.", parent=self.root)
+            return
+        open_folder(self.manager.game.ue4ss_mods_dir)
+
+    def remove_all_managed(self):
+        if not self.manager.mods and not self.manager.dependencies.get("ue4ss"):
+            messagebox.showinfo("Nothing to remove", "ABYSS has no managed mods or UE4SS files installed.", parent=self.root)
+            return
+        confirmed = messagebox.askyesno(
+            "Remove ABYSS-managed files",
+            "This removes every mod installed through ABYSS and uninstalls the UE4SS package installed by ABYSS, restoring files it backed up.\n\n"
+            "It does NOT remove mods installed by other tools, and it does not touch your saves or original game files.\n\nContinue?",
+            parent=self.root,
+        )
+        if not confirmed:
+            return
+        try:
+            mod_count, restored, warnings = self.manager.remove_all_managed()
+            self._log(f"Removed {mod_count} ABYSS-managed mods; restored {restored} dependency backup files.")
+            self.show_page("diagnostics")
+            message = f"Removed {mod_count} managed mods. Restored {restored} original dependency files."
+            if warnings:
+                message += "\n\nWarnings:\n" + "\n".join(warnings)
+            messagebox.showinfo("Managed files removed", message, parent=self.root)
+        except Exception as exc:
+            self._log(f"Managed cleanup stopped: {exc}")
+            messagebox.showwarning("Cleanup stopped for safety", str(exc), parent=self.root)
+            self.show_page("diagnostics")
+
+    def on_close(self):
+        try:
+            self.manager.save()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()
+
+
+def shutil_which(command: str):
+    import shutil
+    return shutil.which(command)
+
+
+if __name__ == "__main__":
+    AbyssClient().run()
