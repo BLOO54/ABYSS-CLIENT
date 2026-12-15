@@ -1,6 +1,6 @@
-# ABYSS CLIENT v1.5.9
+# ABYSS CLIENT v1.6.0
 
-Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing name and logo while bringing a cleaner deep-ocean interface, a custom frameless title bar, safer mod-file handling, and broader game-install detection.
+Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing name and logo with a refreshed deep-ocean interface, rounded canvas-drawn controls, native Windows title-bar dragging, safer mod-file handling, and broader game-install detection.
 
 ## Features
 
@@ -10,6 +10,7 @@ Underwater-themed Subnautica 2 mod manager for Windows. ABYSS keeps its existing
 - Install the Subnautica 2-specific UE4SS package from a downloaded archive, with original game-file backups and hash verification.
 - Explain the dependency split: UE4SS is for UE4SS Lua/script/DLL mods; standard PAK asset mods do not need UE4SS; 7-Zip is optional and only needed for .7z / .rar archives.
 - Search and filter installed mods, inspect metadata, and check supported GitHub release sources for updates.
+- Use rounded, keyboard-accessible controls and native Windows title-bar dragging for smoother window movement.
 - Detect managed-file conflicts, missing files, altered files, missing dependencies, and invalid backups.
 - Validate ZIP paths before extraction, including traversal, Windows special names, duplicate/case-colliding entries, links, and file/directory collisions.
 - Install and verify ABYSS CLIENT updates from published GitHub releases.
@@ -37,3 +38,9 @@ Run python -m unittest discover -s tests -v. The suite uses temporary game-folde
 ## Releases
 
 Published releases include ABYSS.exe and SHA256SUMS.txt. Use the in-app CHECK FOR UPDATES control to install a newer stable release.
+
+## Windows security and file verification
+
+The standalone Windows executable is currently not Authenticode-signed. Windows SmartScreen may therefore show an unrecognized-app or publisher-reputation warning for a new download. That is different from Microsoft Defender Antivirus reporting a named threat. Do not disable antivirus protection or allow a detected file just because it was downloaded from this repository. Review the exact detection and keep the file quarantined when the result is unclear.
+
+Each release publishes a SHA-256 checksum. A matching checksum confirms the file matches the release asset, but it does not by itself prove the program is harmless.

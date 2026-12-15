@@ -11,7 +11,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from abyss_window import apply_windows_borderless_style
+from abyss_ui import RoundedButton, RoundedPanel
+from abyss_window import apply_windows_borderless_style, begin_windows_window_drag
 
 from abyss_updater import (
     APP_VERSION,
@@ -70,14 +71,12 @@ class AbyssDialogService:
         bg = c["accent"] if primary else c["panel2"]
         fg = c["accent_ink"] if primary else c["text"]
         hover = c["accent_hover"] if primary else c["panel3"]
-        button = tk.Button(parent, text=label, command=callback, bg=bg, fg=fg,
-                           activebackground=hover, activeforeground=fg,
-                           relief="flat", bd=0, padx=16, pady=9,
-                           cursor="hand2", font=(self.font, 9, "bold"),
-                           highlightthickness=0)
-        button.bind("<Enter>", lambda _e: button.configure(bg=hover))
-        button.bind("<Leave>", lambda _e: button.configure(bg=bg))
-        return button
+        return RoundedButton(
+            parent, text=label, command=callback, bg=bg, fg=fg,
+            activebackground=hover, activeforeground=fg,
+            padx=16, pady=9, cursor="hand2", font=(self.font, 9, "bold"),
+            radius=10,
+        )
 
     def _show(self, title, message, kind="info", buttons=None, parent=None,
               extra=None, initialvalue=None, text_entry=False):
@@ -87,8 +86,10 @@ class AbyssDialogService:
         dialog.overrideredirect(True)
         dialog.transient(self.root)
         dialog.configure(bg=c["line_bright"])
-        shell = tk.Frame(dialog, bg=c["panel"],
-                         highlightbackground=c["line_bright"], highlightthickness=1)
+        shell = RoundedPanel(
+            dialog, bg=c["panel"], bordercolor=c["line_bright"],
+            radius=13, padx=0, pady=0,
+        )
         shell.pack(fill="both", expand=True, padx=1, pady=1)
         accent = {"info": c["accent"], "success": c["green"], "warning": c["yellow"],
                   "error": c["red"], "update": c["blue"]}.get(kind, c["accent"])
@@ -108,10 +109,12 @@ class AbyssDialogService:
             except tk.TclError:
                 pass
 
-        tk.Button(titlebar, text="×", command=lambda: finish(None),
-                  bg=c["chrome"], fg=c["muted"], activebackground=c["red"],
-                  activeforeground=c["text"], relief="flat", bd=0,
-                  width=4, font=(self.font, 14)).pack(side="right", fill="y")
+        RoundedButton(
+            titlebar, text="×", command=lambda: finish(None),
+            bg=c["chrome"], fg=c["muted"], activebackground=c["red"],
+            activeforeground=c["text"], width=42, height=40,
+            radius=9, padx=6, pady=3, font=(self.font, 14),
+        ).pack(side="right", fill="y", padx=2, pady=1)
 
         body = tk.Frame(shell, bg=c["panel"], padx=22, pady=20)
         body.pack(fill="both", expand=True)
@@ -266,12 +269,12 @@ class AbyssClient:
         self.mod_filter_var = tk.StringVar(value="All")
         self.mod_details_text: tk.Text | None = None
         self.dialogs = AbyssDialogService(self.root, COLORS, FONT)
-        self.update_button: tk.Button | None = None
+        self.update_button: RoundedButton | None = None
         self._window_drag_offset = None
         self._window_maximized = False
         self._restore_geometry = "1440x920"
         self._resize_state = None
-        self.maximize_button: tk.Button | None = None
+        self.maximize_button: RoundedButton | None = None
 
         self._configure_styles()
         self._build_shell()
@@ -381,29 +384,24 @@ class AbyssClient:
             ("diagnostics", "⌁", "Diagnostics & Settings"),
         ]:
             active = key == "dashboard"
-            button = tk.Button(
-                self.sidebar, text=f"  {glyph}     {label}", anchor="w",
+            button = RoundedButton(
+                self.sidebar, text=f"  {glyph}     {label}",
                 command=lambda page=key: self.show_page(page),
                 bg=COLORS["panel2"] if active else COLORS["sidebar"],
                 fg=COLORS["accent"] if active else COLORS["muted"],
                 activebackground=COLORS["panel3"], activeforeground=COLORS["text"],
-                relief="flat", bd=0, padx=16, pady=14, font=(FONT, 10, "bold"),
-                cursor="hand2", highlightthickness=1,
+                padx=16, pady=13, font=(FONT, 10, "bold"), anchor="w",
+                radius=12, highlightthickness=1,
                 highlightbackground=COLORS["panel2"] if active else COLORS["sidebar"],
-                overrelief="flat",
             )
-            button.bind("<Enter>", lambda _event, item=button, nav_key=key: item.configure(
-                bg=COLORS["panel2"] if nav_key != self.current_page else COLORS["panel3"]
-            ))
-            button.bind("<Leave>", lambda _event, item=button, nav_key=key: item.configure(
-                bg=COLORS["panel2"] if nav_key == self.current_page else COLORS["sidebar"]
-            ))
             button.pack(fill="x", padx=12, pady=4)
             self.nav_buttons[key] = button
 
         tk.Frame(self.sidebar, bg=COLORS["sidebar"]).pack(fill="both", expand=True)
-        game_card = tk.Frame(self.sidebar, bg=COLORS["panel"],
-                             highlightbackground=COLORS["line"], highlightthickness=1)
+        game_card = RoundedPanel(
+            self.sidebar, bg=COLORS["panel"], bordercolor=COLORS["line"],
+            radius=12, padx=0, pady=0,
+        )
         game_card.pack(fill="x", padx=13, pady=(8, 12))
         tk.Label(game_card, text="GAME LINK", bg=COLORS["panel"], fg=COLORS["dim"],
                  font=(FONT, 8, "bold")).pack(anchor="w", padx=14, pady=(13, 6))
@@ -417,12 +415,13 @@ class AbyssClient:
             game_row, text="Detected" if self.manager.game else "Not configured",
             bg=COLORS["panel"], fg=COLORS["text"], font=(FONT, 9, "bold"))
         self.game_status_label.pack(side="left", padx=7)
-        tk.Button(
+        RoundedButton(
             game_card, text="GAME SETTINGS  →",
             command=lambda: self.show_page("diagnostics"), bg=COLORS["panel"],
             fg=COLORS["accent"], activebackground=COLORS["panel2"],
-            activeforeground=COLORS["accent_hover"], relief="flat", bd=0,
+            activeforeground=COLORS["accent_hover"],
             anchor="w", cursor="hand2", font=(FONT, 8, "bold"),
+            padx=0, pady=5, radius=8,
         ).pack(fill="x", padx=14, pady=(0, 13))
         tk.Label(self.sidebar, text=f"ABYSS CLIENT  •  v{APP_VERSION}",
                  bg=COLORS["sidebar"], fg=COLORS["dim"],
@@ -486,30 +485,45 @@ class AbyssClient:
         tk.Label(session, text="LOCAL SESSION", bg=COLORS["panel2"], fg=COLORS["muted"],
                  font=(FONT, 7, "bold")).pack(side="left", padx=(5, 0))
 
-        for widget in (bar, left):
-            widget.bind("<ButtonPress-1>", self._begin_window_drag)
-            widget.bind("<B1-Motion>", self._move_window)
-            widget.bind("<Double-Button-1>", lambda _e: self._toggle_maximize())
+        drag_targets = (bar, left, session, *left.winfo_children(), *session.winfo_children())
+        for widget in drag_targets:
+            widget.bind("<ButtonPress-1>", self._begin_window_drag, add="+")
+            widget.bind("<B1-Motion>", self._move_window, add="+")
+            widget.bind("<Double-Button-1>", lambda _e: self._toggle_maximize(), add="+")
 
     def _window_control(self, parent, label, command, hover, close=False):
-        button = tk.Button(
+        button = RoundedButton(
             parent, text=label, command=command,
             bg=COLORS["chrome"], fg=COLORS["red"] if close else COLORS["muted"],
             activebackground=hover, activeforeground=COLORS["text"],
-            relief="flat", bd=0, width=5, cursor="hand2",
-            font=(FONT, 13 if label != "×" else 16))
-        button.pack(side="left", fill="y")
-        button.bind("<Enter>", lambda _e: button.configure(bg=hover, fg=COLORS["text"]))
-        button.bind("<Leave>", lambda _e: button.configure(
-            bg=COLORS["chrome"], fg=COLORS["red"] if close else COLORS["muted"]))
+            radius=9, padx=8, pady=4, width=46, height=44,
+            font=(FONT, 13 if label != "×" else 16),
+        )
+        button.pack(side="left", fill="y", padx=2, pady=1)
         return button
 
     def _begin_window_drag(self, event):
         if self._window_maximized:
             self._window_drag_offset = None
-            return
-        self._window_drag_offset = (event.x_root - self.root.winfo_x(),
-                                    event.y_root - self.root.winfo_y())
+            return "break"
+        if os.name == "nt":
+            self._window_drag_offset = None
+            try:
+                # Let Windows perform a real non-client caption drag. This avoids
+                # forcing Tk to rebuild the full window geometry for every mouse move.
+                begin_windows_window_drag(self.root)
+            except Exception as exc:
+                self._log(f"Native window dragging failed; using the fallback: {exc}")
+                self._window_drag_offset = (
+                    event.x_root - self.root.winfo_x(),
+                    event.y_root - self.root.winfo_y(),
+                )
+            return "break"
+        self._window_drag_offset = (
+            event.x_root - self.root.winfo_x(),
+            event.y_root - self.root.winfo_y(),
+        )
+        return "break"
 
     def _move_window(self, event):
         if not self._window_drag_offset or self._window_maximized:
@@ -617,29 +631,22 @@ class AbyssClient:
         else:
             bg, fg, active = COLORS["panel"], COLORS["muted"], COLORS["panel2"]
             border = COLORS["line"]
-        button = tk.Button(
+        return RoundedButton(
             parent, text=text, command=command, bg=bg, fg=fg,
-            activebackground=active, activeforeground=fg, relief="flat", bd=0,
+            activebackground=active, activeforeground=fg,
             padx=padx, pady=pady, cursor="hand2", font=(FONT, 9, "bold"),
-            highlightthickness=1, highlightbackground=border, highlightcolor=COLORS["accent"],
-            overrelief="flat",
+            highlightthickness=1, highlightbackground=border, radius=11,
         )
-        button.bind("<Enter>", lambda _event: button.configure(bg=active))
-        button.bind("<Leave>", lambda _event: button.configure(bg=bg))
-        return button
 
 
     def _label(self, parent, text, size=10, color=None, bold=False, **kwargs):
         return tk.Label(parent, text=text, bg=kwargs.pop("bg", COLORS["panel"]), fg=color or COLORS["text"], font=(FONT, size, "bold" if bold else "normal"), **kwargs)
 
     def _card(self, parent, padx=18, pady=16):
-        # Low-contrast outlines and generous internal spacing soften the old boxy panels.
-        frame = tk.Frame(
-            parent, bg=COLORS["panel"], highlightbackground=COLORS["line"],
-            highlightthickness=1, bd=0,
+        return RoundedPanel(
+            parent, bg=COLORS["panel"], bordercolor=COLORS["line"],
+            radius=14, padx=padx, pady=pady,
         )
-        frame.configure(padx=padx, pady=pady)
-        return frame
 
     def _clear_page(self):
         for child in self.page_host.winfo_children():
@@ -697,9 +704,9 @@ class AbyssClient:
         body.grid_rowconfigure(1, weight=1)
 
         # Hero panel: brand-led, clean hierarchy, and a matching deep-sea emblem.
-        hero = tk.Frame(
-            body, bg=COLORS["hero"], highlightbackground=COLORS["hero_line"],
-            highlightthickness=1, height=218,
+        hero = RoundedPanel(
+            body, bg=COLORS["hero"], bordercolor=COLORS["hero_line"],
+            radius=18, height=218,
         )
         hero.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 18))
         hero.grid_propagate(False)
@@ -774,11 +781,9 @@ class AbyssClient:
         top = tk.Frame(recent, bg=COLORS["panel"])
         top.pack(fill="x")
         self._label(top, "RECENT ACTIVITY", 8, COLORS["muted"], True).pack(side="left")
-        tk.Button(
-            top, text="View mods  →", command=lambda: self.show_page("mods"),
-            bg=COLORS["panel"], fg=COLORS["accent"], activebackground=COLORS["panel"],
-            activeforeground=COLORS["accent_hover"], relief="flat", bd=0,
-            cursor="hand2", font=(FONT, 8, "bold"),
+        self._button(
+            top, "View mods  →", lambda: self.show_page("mods"),
+            padx=9, pady=5,
         ).pack(side="right")
         display = self.activity[-2:] or ["ABYSS CLIENT is ready. Set your game folder to get started."]
         for line in display:

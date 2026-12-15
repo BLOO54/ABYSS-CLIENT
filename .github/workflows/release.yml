@@ -6,7 +6,7 @@ on:
       version:
         description: "Stable release version (without the v, for example 1.2.0)"
         required: true
-        default: "1.5.9"
+        default: "1.6.0"
         type: string
   push:
     branches:
@@ -26,6 +26,7 @@ on:
       - "Build-ABYSS-EXE.ps1"
       - "build_brand_assets.py"
       - "abyss_window.py"
+      - "abyss_ui.py"
       - "verify_exe_icon.py"
       - "embed_exe_icon.py"
       - "verify_exe_package.py"
@@ -80,7 +81,7 @@ jobs:
         run: |
           python -m pip install --upgrade pillow
           if ($LASTEXITCODE -ne 0) { throw 'Pillow could not be installed for the brand-asset tests.' }
-          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py build_brand_assets.py abyss_window.py verify_exe_icon.py embed_exe_icon.py verify_exe_package.py
+          python -m py_compile abyss_client.pyw abyss_core.py abyss_updater.py abyss_ui.py build_brand_assets.py abyss_window.py verify_exe_icon.py embed_exe_icon.py verify_exe_package.py
           if ($LASTEXITCODE -ne 0) { throw 'Python compile check failed.' }
           python -m unittest discover -s tests -v
 
