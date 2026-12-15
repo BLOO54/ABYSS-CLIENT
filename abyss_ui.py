@@ -36,6 +36,131 @@ def rounded_rectangle_points(
     return tuple(points)
 
 
+
+class RoundedPanel(tk.Frame):
+    """A Frame hosted inside a rounded Canvas surface."""
+
+    def __init__(
+        self,
+        master,
+        *,
+        bg: str,
+        bordercolor: str,
+        radius: int = 14,
+        padx: int = 0,
+        pady: int = 0,
+        width: int | None = None,
+        height: int | None = None,
+    ):
+        try:
+            surface = str(master.cget("bg"))
+        except (AttributeError, tk.TclError):
+            surface = "#06111B"
+
+        self._radius = max(4, int(radius))
+        self._inset = self._radius + 1
+        self._border_color = bordercolor
+        self._surface_color = bg
+        self._fixed_width = width
+        self._fixed_height = height
+        self._last_request: tuple[int, int] | None = None
+        requested_width = max(180, int(width or 420))
+        requested_height = max(72, int(height or 120))
+        self._canvas = tk.Canvas(
+            master,
+            width=requested_width,
+            height=requested_height,
+            bg=surface,
+            bd=0,
+            highlightthickness=0,
+        )
+        super().__init__(
+            self._canvas,
+            bg=bg,
+            bd=0,
+            highlightthickness=0,
+            padx=padx,
+            pady=pady,
+        )
+        self._window = self._canvas.create_window(
+            self._inset, self._inset, window=self, anchor="nw"
+        )
+        self._canvas.bind("<Configure>", self._on_surface_configure, add="+")
+        self.bind("<Configure>", self._on_content_configure, add="+")
+        self.after_idle(self._sync_requested_size)
+
+    def _draw_surface(self, width: int, height: int) -> None:
+        points = rounded_rectangle_points(width, height, self._radius)
+        coordinates = [coordinate for point in points for coordinate in point]
+        self._canvas.delete("rounded-surface")
+        if coordinates:
+            self._canvas.create_polygon(
+                *coordinates,
+                fill=self._surface_color,
+                outline=self._border_color,
+                width=1,
+                smooth=True,
+                splinesteps=16,
+                tags="rounded-surface",
+            )
+            self._canvas.tag_lower("rounded-surface")
+
+    def _on_surface_configure(self, event) -> None:
+        inner_width = max(1, event.width - 2 * self._inset)
+        options = {"width": inner_width}
+        if self._fixed_height is not None:
+            options["height"] = max(1, event.height - 2 * self._inset)
+        self._canvas.itemconfigure(self._window, **options)
+        self._draw_surface(event.width, event.height)
+
+    def _on_content_configure(self, _event=None) -> None:
+        self.after_idle(self._sync_requested_size)
+
+    def _sync_requested_size(self) -> None:
+        try:
+            if not self.winfo_exists():
+                return
+            content_width = self._fixed_width or self.winfo_reqwidth()
+            content_height = self._fixed_height or self.winfo_reqheight()
+            requested = (
+                max(80, int(content_width) + 2 * self._inset),
+                max(50, int(content_height) + 2 * self._inset),
+            )
+            if requested != self._last_request:
+                self._last_request = requested
+                self._canvas.configure(width=requested[0], height=requested[1])
+        except tk.TclError:
+            pass
+
+    # The Canvas is the card's outer widget; child widgets still use this Frame
+    # as their master and pack/grid inside the content area as usual.
+    def pack(self, *args, **kwargs):
+        return self._canvas.pack(*args, **kwargs)
+
+    def grid(self, *args, **kwargs):
+        return self._canvas.grid(*args, **kwargs)
+
+    def place(self, *args, **kwargs):
+        return self._canvas.place(*args, **kwargs)
+
+    def pack_forget(self):
+        return self._canvas.pack_forget()
+
+    def grid_forget(self):
+        return self._canvas.grid_forget()
+
+    def place_forget(self):
+        return self._canvas.place_forget()
+
+    def pack_configure(self, *args, **kwargs):
+        return self._canvas.pack_configure(*args, **kwargs)
+
+    def grid_configure(self, *args, **kwargs):
+        return self._canvas.grid_configure(*args, **kwargs)
+
+    def place_configure(self, *args, **kwargs):
+        return self._canvas.place_configure(*args, **kwargs)
+
 class RoundedButton(tk.Canvas):
     """A dependency-free, keyboard-accessible rounded button drawn on a Canvas."""
 
