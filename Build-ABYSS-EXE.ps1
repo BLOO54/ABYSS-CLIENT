@@ -10,6 +10,7 @@ $VenvRoot = Join-Path $BuildRoot 'venv'
 $VenvPython = Join-Path $VenvRoot 'Scripts\python.exe'
 $DistRoot = Join-Path $ProjectRoot 'dist'
 $BrandScriptPath = Join-Path $ProjectRoot 'build_brand_assets.py'
+$IconVerifierPath = Join-Path $ProjectRoot 'verify_exe_icon.py'
 $BrandRoot = Join-Path $BuildRoot 'brand'
 $IconPath = Join-Path $BrandRoot 'abyss_icon.ico'
 $RuntimeIconPath = Join-Path $BrandRoot 'abyss_runtime_icon.png'
@@ -72,7 +73,7 @@ try {
     }
 
     Write-Host '[2/4] Installing PyInstaller...' -ForegroundColor Cyan
-    & $VenvPython -m pip install --upgrade pip pyinstaller pillow
+    & $VenvPython -m pip install --upgrade pip pyinstaller pillow pefile
     if ($LASTEXITCODE -ne 0) {
         throw 'PyInstaller could not be installed. Check your internet connection, then try again. The full error is in ABYSS-Build.log.'
     }
@@ -142,6 +143,12 @@ try {
     & $ExePath --abyss-runtime-smoke-test
     if ($LASTEXITCODE -ne 0) {
         throw "The packaged ABYSS runtime failed its startup test (exit code $LASTEXITCODE). No release should be made."
+    }
+
+    Write-Host 'Verifying the icon embedded in ABYSS.exe...' -ForegroundColor Cyan
+    & $VenvPython $IconVerifierPath --exe $ExePath
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The generated ABYSS icon was not correctly embedded in the EXE.'
     }
 
     $ExeSizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 1)
