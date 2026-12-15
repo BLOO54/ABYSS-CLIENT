@@ -293,9 +293,11 @@ def _powershell_literal(value: str) -> str:
 
 def _resolve_update_paths(downloaded_exe: Path, current_exe: Path, data_dir: Path) -> tuple[Path, Path]:
     """Resolve the running app and downloaded update, including safe fallbacks."""
-    target_candidates = [Path(current_exe), Path(sys.executable)]
-    if getattr(sys, "argv", None) and sys.argv[0]:
-        target_candidates.append(Path(sys.argv[0]))
+    target_candidates = [Path(current_exe)]
+    if getattr(sys, "frozen", False):
+        target_candidates.append(Path(sys.executable))
+        if getattr(sys, "argv", None) and sys.argv[0] and Path(sys.argv[0]).suffix.lower() == ".exe":
+            target_candidates.append(Path(sys.argv[0]))
 
     target = None
     attempted_targets: list[str] = []
