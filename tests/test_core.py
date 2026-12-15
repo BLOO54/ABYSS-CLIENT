@@ -187,6 +187,7 @@ class AbyssCoreTests(unittest.TestCase):
         from abyss_core import AbyssError
         self.assertFalse(record["enabled"])
         self.assertTrue(any("requires Subnautica 2 UE4SS" in warning for warning in self.manager.inspect_mod(record["id"])))
+        self.assertTrue(any("requires Subnautica 2 UE4SS" in warning for warning in self.manager.mod_conflicts(record["id"])))
         with self.assertRaises(AbyssError):
             self.manager.set_mod_enabled(record["id"], True)
         package = self.make_ue4ss_zip("logicmods-ue4ss.zip", b"loader", b"runtime")
