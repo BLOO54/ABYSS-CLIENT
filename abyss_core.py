@@ -83,7 +83,7 @@ def _candidate_layouts(selected: Path) -> list[tuple[Path, Path, Path]]:
     elif selected.name.lower() == "content":
         game_dir = selected / "Subnautica2"
         for architecture in architectures:
-            candidates.append((selected.parent.parent, game_dir, game_dir / "Binaries" / architecture))
+            candidates.append((selected.parent, game_dir, game_dir / "Binaries" / architecture))
 
     direct_candidates = [
         (selected, selected),
@@ -558,36 +558,32 @@ class AbyssManager:
         source = Path(source).expanduser().resolve()
         if not source.exists():
             raise AbyssError("The selected mod file or folder no longer exists.")
-        if source.is_dir():
-            # Copy the folder into a staging directory, rejecting symlinks.
-            staging_parent = Path(tempfile.mkdtemp(prefix="abyss-import-"))
-            stage = staging_parent / "payload"
-            stage.mkdir()
-            for item in source.rglob("*"):
-                if item.is_symlink():
-                    raise AbyssError("This folder contains a symbolic link. For safety, ABYSS won't import it.")
-                rel = item.relative_to(source)
-                target = stage / rel
-                if item.is_dir():
-                    target.mkdir(parents=True, exist_ok=True)
-                elif item.is_file():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(item, target)
-        else:
-            staging_parent = Path(tempfile.mkdtemp(prefix="abyss-import-"))
-            stage = staging_parent / "payload"
-            stage.mkdir()
-            try:
-                extract_archive(source, stage)
-            except Exception:
-                shutil.rmtree(staging_parent, ignore_errors=True)
-                raise
 
+        # Always create staging before reading the package, and always remove it.
+        # This also covers symlink/permission failures while copying a selected folder.
+        staging_parent = Path(tempfile.mkdtemp(prefix="abyss-import-"))
+        stage = staging_parent / "payload"
+        stage.mkdir()
+        library_root: Path | None = None
         try:
+            if source.is_dir():
+                for item in source.rglob("*"):
+                    if item.is_symlink():
+                        raise AbyssError("This folder contains a symbolic link. For safety, ABYSS won't import it.")
+                    rel = safe_relative(item.relative_to(source).as_posix())
+                    target = stage / rel
+                    if item.is_dir():
+                        target.mkdir(parents=True, exist_ok=True)
+                    elif item.is_file():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(item, target)
+            else:
+                extract_archive(source, stage)
+
             payload_root = _strip_single_wrapper(stage)
             metadata = _read_mod_manifest(payload_root)
             classified: list[tuple[Path, str, str]] = []
-            # UE4SS script/DLL mods.
+
             mod_roots = _find_mod_roots(payload_root)
             for mod_root in mod_roots:
                 mod_name = mod_root.name
@@ -595,8 +591,6 @@ class AbyssManager:
                     relative = Path(mod_name) / file.relative_to(mod_root)
                     classified.append((file, "ue4ss", relative.as_posix()))
 
-            # Direct loose Lua mod, where the archive contains one or more
-            # .lua files but no UE4SS folder marker.
             if not mod_roots:
                 loose_lua = [p for p in _file_list(payload_root) if p.suffix.lower() == ".lua"]
                 if loose_lua:
@@ -605,8 +599,11 @@ class AbyssManager:
                         classified.append((file, "ue4ss", (Path(synthetic) / file.name).as_posix()))
 
             # Standard asset/IO Store bundles go to Content/Paks. A LogicMods/
-            # top-level folder is the unambiguous signal for Blueprint LogicMods.
-            pak_files = [p for p in _file_list(payload_root) if p.suffix.lower() in (".pak", ".ucas", ".utoc", ".sig")]
+            # top-level folder signals Blueprint LogicMods and is retained.
+            pak_files = [
+                p for p in _file_list(payload_root)
+                if p.suffix.lower() in (".pak", ".ucas", ".utoc", ".sig")
+            ]
             for file in pak_files:
                 relative = file.relative_to(payload_root)
                 if relative.parts and relative.parts[0].casefold() == "logicmods":
@@ -615,7 +612,8 @@ class AbyssManager:
                         raise AbyssError("A LogicMods package must contain at least one mod file.")
                     classified.append((file, "logicmod", logic_relative.as_posix()))
                 else:
-                    classified.append((file, "pak_root", relative.as_posix()))
+                    # Keep matching .pak/.ucas/.utoc/.sig companions together by basename.
+                    classified.append((file, "pak_root", file.name))
 
             if not classified:
                 raise AbyssError(
@@ -623,11 +621,10 @@ class AbyssManager:
                     "(mod.txt, Scripts/main.lua, dlls/main.dll) and PAK bundles (.pak/.ucas/.utoc)."
                 )
 
-            # Ensure a mixed archive cannot contain two files targeting the same path.
             keys: set[tuple[str, str]] = set()
             for _, target, relative in classified:
                 safe_relative(relative)
-                key = (target, relative.lower())
+                key = (target, relative.casefold())
                 if key in keys:
                     raise AbyssError(f"The package has duplicate destination files: {relative}")
                 keys.add(key)
@@ -650,7 +647,7 @@ class AbyssManager:
                 })
 
             types = {item["target"] for item in stored_files}
-            mod_type = "Mixed" if len(types) > 1 else ("UE4SS" if "ue4ss" in types else "PAK")
+            mod_type = "UE4SS" if types == {"ue4ss"} else ("PAK" if types <= {"pak", "pak_root", "logicmod"} else "Mixed")
             record = {
                 "id": mod_id,
                 "name": metadata.get("name") or (source.stem if source.is_file() else source.name),
@@ -661,22 +658,33 @@ class AbyssManager:
                 "metadata": metadata,
                 "files": stored_files,
             }
+
             self.mods.append(record)
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                self.mods = [item for item in self.mods if item.get("id") != mod_id]
+                raise
+
             should_enable = enable_after if enable_after is not None else ("ue4ss" not in types or self.ue4ss_installed())
             if should_enable:
                 try:
                     self.set_mod_enabled(mod_id, True)
                 except Exception:
-                    self.mods = [m for m in self.mods if m.get("id") != mod_id]
-                    shutil.rmtree(library_root, ignore_errors=True)
-                    self.save()
+                    self.mods = [item for item in self.mods if item.get("id") != mod_id]
+                    try:
+                        self.save()
+                    except Exception:
+                        pass
                     raise
             return record
         except Exception:
+            if library_root is not None:
+                shutil.rmtree(library_root, ignore_errors=True)
             raise
         finally:
             shutil.rmtree(staging_parent, ignore_errors=True)
+
 
     def _resolve_mod_dest(self, item: dict) -> Path:
         base = self._target_root(item["target"])
@@ -695,7 +703,7 @@ class AbyssManager:
                 continue
             for item in mod.get("files", []):
                 try:
-                    dest = str(self._resolve_mod_dest(item)).lower()
+                    dest = str(self._resolve_mod_dest(item)).casefold()
                     owners[dest] = mod.get("name", mod.get("id", "Another mod"))
                 except AbyssError:
                     continue
@@ -1143,7 +1151,7 @@ class AbyssManager:
             if mod.get("enabled"):
                 for item in mod.get("files", []):
                     try:
-                        managed_destinations.add(str(self._resolve_mod_dest(item)).lower())
+                        managed_destinations.add(str(self._resolve_mod_dest(item)).casefold())
                     except AbyssError:
                         pass
         found: list[dict] = []
@@ -1155,7 +1163,7 @@ class AbyssManager:
                 has_mod_marker = _is_mod_folder(child) or any(child.rglob("*.lua")) or any(child.rglob("*.dll"))
                 if not has_mod_marker:
                     continue
-                files = [p for p in _file_list(child) if str(p).lower() not in managed_destinations]
+                files = [p for p in _file_list(child) if str(p).casefold() not in managed_destinations]
                 if files:
                     found.append({
                         "id": "external-ue4ss-" + child.name,
@@ -1170,7 +1178,7 @@ class AbyssManager:
             grouped: dict[str, list[Path]] = {}
             for file in pak_dir.rglob("*"):
                 if file.is_file() and file.suffix.lower() in (".pak", ".ucas", ".utoc"):
-                    if str(file).lower() not in managed_destinations:
+                    if str(file).casefold() not in managed_destinations:
                         grouped.setdefault(file.stem, []).append(file)
             for stem, files in sorted(grouped.items(), key=lambda kv: kv[0].lower()):
                 found.append({
