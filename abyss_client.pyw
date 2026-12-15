@@ -1152,65 +1152,98 @@ class AbyssClient:
         self._label(
             table_card, "INSTALLED CONTENT", 8, COLORS["accent"], True,
         ).grid(row=0, column=0, sticky="w", padx=4, pady=(0, 7))
+        library_header = tk.Frame(table_card, bg=COLORS["panel"])
+        library_header.grid(row=0, column=0, sticky="ew", padx=4, pady=(0, 8))
+        self._label(
+            library_header, "YOUR LIBRARY", 8, COLORS["accent"], True,
+        ).pack(side="left")
+        self.mods_count_label = self._label(
+            library_header, "0 MODS", 7, COLORS["dim"], True,
+        )
+        self.mods_count_label.pack(side="right")
+
         table_area = tk.Frame(table_card, bg=COLORS["panel"])
         table_area.grid(row=1, column=0, sticky="nsew")
         table_area.grid_rowconfigure(0, weight=1)
         table_area.grid_columnconfigure(0, weight=1)
 
+        # Keep the existing Treeview as the stable data/selection model used by
+        # the manager actions. The visible library is rendered as selectable
+        # rounded cards rather than the default desktop table.
         cols = ("name", "type", "status", "source", "files")
         tree = ttk.Treeview(
-            table_area,
+            body,
             columns=cols,
             show="headings",
             style="Abyss.Treeview",
             selectmode="browse",
         )
+        tree.place(x=-2000, y=-2000, width=1, height=1)
         self.mods_tree = tree
-        headings = {
-            "name": "MOD NAME",
-            "type": "TYPE",
-            "status": "STATUS",
-            "source": "MANAGED BY",
-            "files": "FILES",
-        }
-        widths = {
-            "name": 205,
-            "type": 66,
-            "status": 88,
-            "source": 90,
-            "files": 48,
-        }
-        for col in cols:
-            tree.heading(col, text=headings[col])
-            tree.column(
-                col, width=widths[col], anchor="w",
-                stretch=(col == "name"),
-            )
-        tree.grid(row=0, column=0, sticky="nsew")
-        scroll = ttk.Scrollbar(
-            table_area,
-            orient="vertical",
-            command=tree.yview,
-            style="Abyss.Vertical.TScrollbar",
-        )
-        scroll.grid(row=0, column=1, sticky="ns")
-        tree.configure(yscrollcommand=scroll.set)
         tree.tag_configure("enabled", foreground=COLORS["green"])
         tree.tag_configure("external", foreground=COLORS["muted"])
         tree.tag_configure("disabled", foreground=COLORS["yellow"])
         tree.tag_configure("conflict", foreground=COLORS["red"])
-        tree.bind("<<TreeviewSelect>>", self.on_mod_select)
+
+        list_canvas = tk.Canvas(
+            table_area,
+            bg=COLORS["panel"],
+            highlightthickness=0,
+            bd=0,
+        )
+        list_canvas.grid(row=0, column=0, sticky="nsew")
+        list_scroll = ttk.Scrollbar(
+            table_area,
+            orient="vertical",
+            command=list_canvas.yview,
+            style="Abyss.Vertical.TScrollbar",
+        )
+        list_scroll.grid(row=0, column=1, sticky="ns")
+        list_canvas.configure(yscrollcommand=list_scroll.set)
+        list_frame = tk.Frame(list_canvas, bg=COLORS["panel"])
+        list_window = list_canvas.create_window(
+            (0, 0), window=list_frame, anchor="nw",
+        )
+        list_frame.bind(
+            "<Configure>",
+            lambda _event: list_canvas.configure(
+                scrollregion=list_canvas.bbox("all")
+            ),
+        )
+        list_canvas.bind(
+            "<Configure>",
+            lambda event: list_canvas.itemconfigure(
+                list_window, width=event.width
+            ),
+        )
+        self.mods_list_canvas = list_canvas
+        self.mods_list_frame = list_frame
 
         detail_card = self._card(body, padx=13, pady=12)
         detail_card.grid(row=2, column=1, sticky="nsew", padx=(7, 0))
         detail_card.grid_columnconfigure(0, weight=1)
         detail_card.grid_rowconfigure(1, weight=1)
+        detail_heading = tk.Frame(detail_card, bg=COLORS["panel"])
+        detail_heading.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 9))
         self._label(
-            detail_card, "MOD DETAILS", 8, COLORS["accent"], True,
-        ).grid(row=0, column=0, sticky="w", pady=(0, 8))
+            detail_heading, "MOD DETAILS", 8, COLORS["accent"], True,
+            bg=COLORS["panel"],
+        ).pack(anchor="w")
+        self.mod_title_label = self._label(
+            detail_heading, "SELECT A MOD", 13, COLORS["text"], True,
+            bg=COLORS["panel"],
+        )
+        self.mod_title_label.pack(anchor="w", pady=(7, 1))
+        self.mod_subtitle_label = self._label(
+            detail_heading, "Version, author, files and compatibility",
+            8, COLORS["muted"], bg=COLORS["panel"],
+        )
+        self.mod_subtitle_label.pack(anchor="w")
         details = tk.Text(
             detail_card,
             height=9,
+            padx=10,
+            pady=9,
             bg=COLORS["input"],
             fg=COLORS["muted"],
             insertbackground=COLORS["accent"],
@@ -1223,6 +1256,14 @@ class AbyssClient:
             highlightcolor=COLORS["accent"],
         )
         details.grid(row=1, column=0, sticky="nsew")
+        details_scroll = ttk.Scrollbar(
+            detail_card,
+            orient="vertical",
+            command=details.yview,
+            style="Abyss.Vertical.TScrollbar",
+        )
+        details_scroll.grid(row=1, column=1, sticky="ns", padx=(5, 0))
+        details.configure(yscrollcommand=details_scroll.set)
         details.insert(
             "1.0",
             "Select a mod to view its version, author, files, compatibility notes, and conflict checks.",
@@ -1257,6 +1298,140 @@ class AbyssClient:
             COLORS["dim"],
         ).grid(row=3, column=0, sticky="w", pady=(8, 0))
         self._populate_mods()
+
+    def _render_mod_cards(self):
+        """Render the visible mod library as selectable, state-aware cards."""
+        if not self.mods_tree or not getattr(self, "mods_list_frame", None):
+            return
+
+        frame = self.mods_list_frame
+        for child in frame.winfo_children():
+            child.destroy()
+
+        items = self.mods_tree.get_children()
+        managed_total = len(self.manager.mods)
+        external_total = len(self.manager.external_mods())
+        if hasattr(self, "mods_count_label"):
+            self.mods_count_label.configure(
+                text=f"{len(items)} SHOWN  /  {managed_total + external_total} TOTAL"
+            )
+
+        if not items:
+            empty = tk.Frame(
+                frame,
+                bg=COLORS["panel2"],
+                highlightthickness=1,
+                highlightbackground=COLORS["line"],
+                padx=16,
+                pady=18,
+            )
+            empty.pack(fill="x", padx=2, pady=4)
+            no_mods_installed = (managed_total + external_total) == 0
+            title = "YOUR LIBRARY IS EMPTY" if no_mods_installed else "NO MATCHING MODS"
+            message = (
+                "Import a mod archive or extracted folder to start building your loadout."
+                if no_mods_installed
+                else "Try another search or switch the filter back to All."
+            )
+            self._label(
+                empty, title, 9, COLORS["text"], True,
+                bg=COLORS["panel2"],
+            ).pack(anchor="w")
+            self._label(
+                empty, message, 8, COLORS["muted"],
+                bg=COLORS["panel2"], wraplength=360, justify="left",
+            ).pack(anchor="w", pady=(5, 0))
+            return
+
+        selected_items = set(self.mods_tree.selection())
+        for item_id in items:
+            name, mod_type, status, source, file_count = self.mods_tree.item(
+                item_id, "values"
+            )
+            tags = set(self.mods_tree.item(item_id, "tags"))
+            is_selected = item_id in selected_items
+            is_conflict = "conflict" in tags
+            is_external = "external" in tags
+            status_color = (
+                COLORS["red"] if is_conflict
+                else COLORS["muted"] if is_external
+                else COLORS["green"] if status == "Enabled"
+                else COLORS["yellow"]
+            )
+            status_text = (
+                "CONFLICT" if is_conflict
+                else "EXTERNAL" if is_external
+                else str(status).upper()
+            )
+            background = COLORS["panel2"] if is_selected else COLORS["input"]
+            border = COLORS["accent"] if is_selected else COLORS["line"]
+
+            card = tk.Frame(
+                frame,
+                bg=background,
+                highlightthickness=1,
+                highlightbackground=border,
+                padx=11,
+                pady=9,
+                cursor="hand2",
+            )
+            card.pack(fill="x", padx=2, pady=4)
+
+            top = tk.Frame(card, bg=background)
+            top.pack(fill="x")
+            marker = tk.Label(
+                top,
+                text="●",
+                bg=background,
+                fg=status_color,
+                font=(FONT, 9, "bold"),
+            )
+            marker.pack(side="left", padx=(0, 9))
+            name_label = tk.Label(
+                top,
+                text=str(name),
+                bg=background,
+                fg=COLORS["text"],
+                font=(FONT, 10, "bold"),
+                anchor="w",
+                justify="left",
+            )
+            name_label.pack(side="left", fill="x", expand=True)
+            badge = tk.Label(
+                top,
+                text=status_text,
+                bg=COLORS["panel3"] if is_selected else COLORS["panel"],
+                fg=status_color,
+                font=(FONT, 7, "bold"),
+                padx=8,
+                pady=4,
+            )
+            badge.pack(side="right", padx=(8, 0))
+
+            metadata = tk.Label(
+                card,
+                text=f"{str(mod_type).upper()}  •  {str(source).upper()}  •  {file_count} FILES",
+                bg=background,
+                fg=COLORS["muted"],
+                font=(FONT, 7, "bold"),
+                anchor="w",
+            )
+            metadata.pack(anchor="w", padx=(18, 0), pady=(5, 0))
+
+            def choose(_event=None, selected_id=item_id):
+                self._select_mod_card(selected_id)
+                return "break"
+
+            for widget in (card, top, marker, name_label, badge, metadata):
+                widget.bind("<Button-1>", choose, add="+")
+
+    def _select_mod_card(self, mod_id: str):
+        if not self.mods_tree or not self.mods_tree.exists(mod_id):
+            return
+        self.mods_tree.selection_set(mod_id)
+        self.selected_mod_id = mod_id
+        self._update_mod_details()
+        self._render_mod_cards()
 
     def _populate_mods(self):
         if not self.mods_tree:
@@ -1319,6 +1494,7 @@ class AbyssClient:
         else:
             self.selected_mod_id = None
             self._update_mod_details()
+        self._render_mod_cards()
 
     def _update_mod_details(self):
         if not self.mod_details_text:
@@ -1327,8 +1503,12 @@ class AbyssClient:
         managed = next((mod for mod in self.manager.mods if mod.get("id") == selected), None)
         external = next((mod for mod in self.manager.external_mods() if mod.get("id") == selected), None)
         lines: list[str] = []
+        title = "SELECT A MOD"
+        subtitle = "Version, author, files and compatibility"
         if managed:
             meta = managed.get("metadata") or {}
+            title = str(managed.get("name", "Unnamed mod")).upper()
+            subtitle = f"{str(managed.get('type', 'Unknown')).upper()}  •  MANAGED BY ABYSS"
             lines.extend([
                 str(managed.get("name", "Unnamed")),
                 f"Type: {managed.get('type', 'Unknown')}  |  Status: {'Enabled' if managed.get('enabled') else 'Disabled'}",
@@ -1343,6 +1523,8 @@ class AbyssClient:
             lines.append("Compatibility: " + ("No blocking issues detected." if not warnings else "Review the notes below."))
             lines.extend("• " + warning for warning in warnings)
         elif external:
+            title = str(external.get("name", "External mod")).upper()
+            subtitle = f"{str(external.get('type', 'Unknown')).upper()}  •  DETECTED EXTERNALLY"
             lines.extend([
                 str(external.get("name", "External mod")),
                 f"Type: {external.get('type', 'Unknown')}  |  Status: Detected outside ABYSS",
@@ -1351,6 +1533,10 @@ class AbyssClient:
             ])
         else:
             lines.append("Select a mod to view its version, author, files, compatibility notes, and conflict checks.")
+        if getattr(self, "mod_title_label", None):
+            self.mod_title_label.configure(text=title)
+        if getattr(self, "mod_subtitle_label", None):
+            self.mod_subtitle_label.configure(text=subtitle)
         self.mod_details_text.configure(state="normal")
         self.mod_details_text.delete("1.0", "end")
         self.mod_details_text.insert("1.0", "\n".join(lines))
@@ -1362,6 +1548,7 @@ class AbyssClient:
         selected = self.mods_tree.selection()
         self.selected_mod_id = selected[0] if selected else None
         self._update_mod_details()
+        self._render_mod_cards()
 
     def _selected_managed(self):
         if not self.selected_mod_id:
