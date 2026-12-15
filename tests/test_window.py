@@ -68,11 +68,11 @@ class BorderlessWindowTests(unittest.TestCase):
         with patch.object(abyss_window, "os", SimpleNamespace(name="nt")):
             self.assertTrue(begin_windows_window_drag(root, FakeUser32))
 
-        self.assertEqual(calls[0][0], "<lambda>")
-        release_index = next(i for i, call in enumerate(calls) if call[0] == "<lambda>" and call[1] == ())
-        send_call = next(call for call in calls if call[1] and len(call[1]) == 4)
+        release_index = next(i for i, call in enumerate(calls) if call[1] == ())
+        send_index = next(i for i, call in enumerate(calls) if call[1] and len(call[1]) == 4)
+        send_call = calls[send_index]
         self.assertEqual(send_call[1][1:], (WM_NCLBUTTONDOWN, HTCAPTION, 0))
-        self.assertGreaterEqual(release_index, 0)
+        self.assertLess(release_index, send_index)
 
 
 if __name__ == "__main__":
