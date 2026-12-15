@@ -2033,22 +2033,25 @@ class AbyssClient:
             )
             return
         if not release:
+            self._set_available_update(None)
             self.last_update_status = "Check failed"
             self._refresh_dashboard_update_status()
             self._log("Update check returned no release information.")
             return
         if not newer:
+            self._set_available_update(None)
             self.last_update_status = "Up to date"
             self._refresh_dashboard_update_status()
             self._log(f"ABYSS CLIENT {APP_VERSION} is up to date.")
             self.dialogs.showinfo(
                 "You're up to date",
-                f"You're running ABYSS CLIENT {APP_VERSION}.\n"
+                f"You're running ABYSS CLIENT {APP_VERSION}.\\n"
                 f"The latest stable release is {release.tag}.",
                 parent=self.root,
             )
             return
 
+        self._set_available_update(release)
         self.last_update_status = "Update available"
         self._refresh_dashboard_update_status()
         self._log(f"Update available: {release.tag}")
@@ -2056,40 +2059,18 @@ class AbyssClient:
         if len(notes) > 600:
             notes = notes[:600].rstrip() + "…"
         message = (
-            f"A new ABYSS CLIENT version is available.\n\n"
-            f"Installed: {APP_VERSION}\nLatest: {release.tag}\n"
+            f"A new ABYSS CLIENT version is available.\\n\\n"
+            f"Installed: {APP_VERSION}\\nLatest: {release.tag}\\n"
         )
         if notes:
-            message += f"\nRelease notes:\n{notes}\n"
+            message += f"\\nRelease notes:\\n{notes}\\n"
         message += (
-            "\nDownload, verify, and install this update now? "
-            "ABYSS will close and restart."
+            "\\nUse the INSTALL UPDATE button in the top-right corner to "
+            "download and install it. ABYSS will close and restart."
         )
-        if not self.dialogs.askyesno(
+        self.dialogs.showinfo(
             "ABYSS update available", message, parent=self.root
-        ):
-            webbrowser.open(release.release_url)
-            return
-
-        if not getattr(sys, "frozen", False):
-            self.dialogs.showinfo(
-                "Packaged app required",
-                "The GitHub release is available, but one-click replacement "
-                "only works from the built ABYSS.exe.\n\n"
-                "I'll open the release page so you can review it.",
-                parent=self.root,
-            )
-            webbrowser.open(release.release_url)
-            return
-
-        if self.update_button:
-            self.update_button.configure(state="disabled", text="DOWNLOADING…")
-        self._set_status(f"Downloading ABYSS {release.tag}…")
-        threading.Thread(
-            target=self._download_update_worker,
-            args=(release,),
-            daemon=True,
-        ).start()
+        )
 
     def _download_update_worker(self, release):
         try:
