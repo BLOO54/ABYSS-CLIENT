@@ -37,6 +37,9 @@ class VersionTests(unittest.TestCase):
     def test_same_version_is_not_newer(self):
         self.assertFalse(is_newer_version("v1.1.0", "1.1.0"))
 
+    def test_next_patch_release_is_newer(self):
+        self.assertTrue(is_newer_version("v1.2.1", "1.2.0"))
+
     def test_older_version_is_not_newer(self):
         self.assertFalse(is_newer_version("v1.0.9", "1.1.0"))
 
