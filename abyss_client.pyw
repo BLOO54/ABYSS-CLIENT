@@ -1973,6 +1973,8 @@ class AbyssClient:
 
 
     def check_for_updates(self):
+        if self._update_install_in_progress:
+            return
         repo = str(self.manager.settings.get("github_repo", "")).strip()
         if not repo:
             if not self.configure_update_repo():
@@ -2081,15 +2083,19 @@ class AbyssClient:
 
 
     def _finish_update_download_error(self, error: str):
+        self._update_install_in_progress = False
         self.last_update_status = "Download failed"
         self._refresh_dashboard_update_status()
         if self.update_button:
             self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
+        if self.install_update_button and self.available_update_release:
+            self.install_update_button.configure(state="normal", text="↓  INSTALL UPDATE")
         self._set_status("Ready")
         self._log(f"Update download failed: {error}")
         self.dialogs.showerror(
             "Update couldn't be installed", error, parent=self.root
         )
+
 
     def _install_downloaded_update(self, downloaded: Path, release):
         try:
@@ -2098,8 +2104,11 @@ class AbyssClient:
             self._set_status(f"Installing ABYSS {release.tag}…")
             self.root.destroy()
         except Exception as exc:
+            self._update_install_in_progress = False
             if self.update_button:
                 self.update_button.configure(state="normal", text="CHECK FOR UPDATES")
+            if self.install_update_button and self.available_update_release:
+                self.install_update_button.configure(state="normal", text="↓  INSTALL UPDATE")
             self._set_status("Ready")
             self.dialogs.showerror("Couldn't start the installer", str(exc), parent=self.root)
 
