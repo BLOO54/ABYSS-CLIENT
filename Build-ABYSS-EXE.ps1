@@ -65,7 +65,7 @@ try {
     $DetectedVersion = & $PythonCommand @VersionArgs 2>&1 | Out-String
     Write-Host "Using $($DetectedVersion.Trim())"
 
-    Write-Host '[1/7] Creating an isolated build environment...' -ForegroundColor Cyan
+    Write-Host '[1/6] Creating an isolated build environment...' -ForegroundColor Cyan
     New-Item -ItemType Directory -Path $BuildRoot -Force | Out-Null
     $VenvArgs = $PythonPrefix + @('-m', 'venv', $VenvRoot)
     & $PythonCommand @VenvArgs
@@ -73,13 +73,13 @@ try {
         throw 'Could not create the temporary Python build environment.'
     }
 
-    Write-Host '[2/7] Installing PyInstaller...' -ForegroundColor Cyan
+    Write-Host '[2/6] Installing PyInstaller...' -ForegroundColor Cyan
     & $VenvPython -m pip install --upgrade pip pyinstaller pillow pefile
     if ($LASTEXITCODE -ne 0) {
         throw 'PyInstaller could not be installed. Check your internet connection, then try again. The full error is in ABYSS-Build.log.'
     }
 
-    Write-Host '[3/7] Building ABYSS.exe with bundled runtime libraries...' -ForegroundColor Cyan
+    Write-Host '[3/6] Building ABYSS.exe with bundled runtime libraries...' -ForegroundColor Cyan
     if (-not (Test-Path -LiteralPath $BrandScriptPath -PathType Leaf)) {
         throw "The ABYSS icon generator is missing: $BrandScriptPath"
     }
