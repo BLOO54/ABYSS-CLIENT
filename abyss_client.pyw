@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -161,8 +162,26 @@ class AbyssDialogService:
             ox = oy = 0
             ow, oh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         dialog.geometry(f"{width}x{height}+{ox+max(0,(ow-width)//2)}+{oy+max(0,(oh-height)//2)}")
+        # Borderless transient windows can open behind the main window on Windows.
+        # Briefly raise this modal above the app so update confirmations are visible.
+        dialog.deiconify()
+        try:
+            dialog.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        dialog.lift(owner)
         dialog.grab_set()
         dialog.focus_force()
+
+        def release_topmost():
+            try:
+                if dialog.winfo_exists():
+                    dialog.attributes("-topmost", False)
+                    dialog.lift(owner)
+            except tk.TclError:
+                pass
+
+        dialog.after(700, release_topmost)
         if field:
             field.focus_set()
         dialog.bind("<Escape>", lambda _e: finish(None))
@@ -199,6 +218,9 @@ class AbyssDialogService:
 class AbyssClient:
     def __init__(self):
         self.root = tk.Tk()
+        # Background workers must enqueue callbacks rather than calling Tk from
+        # their own threads. The queue is drained by the main Tk event loop.
+        self._ui_callbacks: queue.Queue = queue.Queue()
         self.root.title("ABYSS CLIENT")
         self.root.overrideredirect(False)
         self.root.geometry("1440x920")
@@ -260,6 +282,7 @@ class AbyssClient:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(160, self._apply_windows_window_style)
         self.root.after(700, self._write_startup_ready_marker)
+        self.root.after(50, self._process_ui_callbacks)
 
     def _configure_styles(self):
         style = ttk.Style(self.root)
@@ -1254,8 +1277,23 @@ class AbyssClient:
         threading.Thread(target=self._check_update_worker, args=(repo,), daemon=True).start()
 
     def _schedule_ui(self, callback):
+        """Post a callback for the Tk thread without touching Tk from a worker."""
+        self._ui_callbacks.put(callback)
+
+    def _process_ui_callbacks(self):
+        """Run queued callbacks on Tk's main thread and keep polling safely."""
+        while True:
+            try:
+                callback = self._ui_callbacks.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                callback()
+            except Exception as exc:
+                self._log(f"UI callback failed: {exc}")
         try:
-            self.root.after(0, callback)
+            if self.root.winfo_exists():
+                self.root.after(50, self._process_ui_callbacks)
         except tk.TclError:
             pass
 
