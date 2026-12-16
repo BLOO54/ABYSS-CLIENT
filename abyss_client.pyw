@@ -2248,8 +2248,8 @@ class AbyssClient:
             self.show_page("diagnostics")
             return
         try:
-            launch_game(self.manager.game)
-            self._log("Launching Subnautica 2 through Steam.")
+            how = launch_game(self.manager.game)
+            self._log(f"Launching Subnautica 2 {how}.")
         except Exception as exc:
             self.dialogs.showerror("Couldn't launch game", str(exc), parent=self.root)
 

@@ -502,7 +502,15 @@ class AbyssManager:
     def _read_json(path: Path, fallback):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except OSError:
+            return fallback
+        except ValueError:
+            # Damaged file: keep a copy, because the next save replaces it.
+            backup = path.with_name(f"{path.name}.damaged-{uuid.uuid4().hex[:8]}")
+            try:
+                shutil.copy2(path, backup)
+            except OSError as exc:
+                raise AbyssError(f"{path.name} is damaged and couldn't be backed up: {exc}") from exc
             return fallback
 
     @staticmethod
@@ -942,6 +950,8 @@ class AbyssManager:
         if mod.get("enabled"):
             warnings = self._disable_files(mod)
             if warnings:
+                mod["enabled"] = False
+                self.save()
                 raise AbyssError("Some files were left untouched because they changed:\n" + "\n".join(warnings))
         self.mods = [m for m in self.mods if m.get("id") != mod_id]
         shutil.rmtree(self.library_dir / mod_id, ignore_errors=True)
@@ -1316,17 +1326,17 @@ class AbyssManager:
         return result
 
 
-def launch_game(game: GamePaths) -> None:
+def launch_game(game: GamePaths) -> str:
     is_steam_install = "steamapps" in str(game.root).lower()
     if os.name == "nt" and is_steam_install:
         try:
             os.startfile(f"steam://run/{STEAM_APP_ID}")  # type: ignore[attr-defined]
-            return
+            return "through Steam"
         except OSError:
             pass
     if game.executable and game.executable.is_file():
         subprocess.Popen([str(game.executable)], cwd=str(game.executable.parent))
-        return
+        return "from the game folder"
     if game.win64.name.casefold() == "wingdk":
         raise AbyssError(
             "This Xbox / Game Pass install uses WinGDK. Launch Subnautica 2 from the Xbox app. "
